@@ -11,10 +11,8 @@ Future<bool?> editFocusRecord(
   BuildContext context,
   FocusController controller,
   FocusSession record,
-) => showModalBottomSheet<bool>(
+) => showInputSheet<bool>(
   context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
   builder: (_) => FocusRecordEditor(controller: controller, record: record),
 );
 
@@ -22,10 +20,8 @@ Future<bool?> addFocusRecord(
   BuildContext context,
   FocusController controller, {
   DateTime? initialDate,
-}) => showModalBottomSheet<bool>(
+}) => showInputSheet<bool>(
   context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
   builder: (_) =>
       FocusRecordEditor(controller: controller, initialDate: initialDate),
 );
@@ -313,12 +309,7 @@ class _FocusRecordEditorState extends State<FocusRecordEditor> {
         maxHeight: MediaQuery.sizeOf(context).height * .86,
       ),
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          24,
-          18,
-          24,
-          MediaQuery.viewInsetsOf(context).bottom + 24,
-        ),
+        padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

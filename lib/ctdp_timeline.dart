@@ -434,7 +434,7 @@ class _ProtocolTimelineState extends State<ProtocolTimeline> {
                 onSelected: (action) async {
                   if (archived) {
                     if (action == 'edit') {
-                      await showDialog<void>(
+                      await showInputDialog<void>(
                         context: context,
                         builder: (_) => CtdpTestEditDialog(
                           controller: widget.controller!,
@@ -479,7 +479,7 @@ class _ProtocolTimelineState extends State<ProtocolTimeline> {
                           : node
                           ? '删除节点'
                           : '删除记录',
-                      style: TextStyle(color: p.coralInk),
+                      style: TextStyle(color: p.dangerInk),
                     ),
                   ),
                 ],

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import 'calendar_picker.dart';
@@ -66,12 +67,12 @@ class _StatsPageState extends State<StatsPage> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) =>
-        _content(context, compact: constraints.maxHeight < 700),
+        _content(context, compact: constraints.maxHeight < 716),
   );
 
   Widget _content(BuildContext context, {required bool compact}) {
     final list = PrimaryScrollController.maybeOf(context) ?? scroll;
-    final gap = SizedBox(height: compact ? 8 : 12);
+    final gap = SizedBox(height: compact ? 9 : 14);
     final p = AppColors.of(context), stats = c.statistics;
     final range = PeriodRange.of(period, anchor), now = beijingNow();
     final total = stats.inRange(range);
@@ -80,11 +81,23 @@ class _StatsPageState extends State<StatsPage> {
       controller: list,
       header: PageHeader(
         title: '统计数据',
-        action: HeaderAction(
-          icon: Icons.calendar_today_outlined,
-          label: '选择统计日期',
-          glyphSize: 22,
-          onTap: () => _pickDate(context),
+        action: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            HeaderAction(
+              key: const ValueKey('view-focus-heatmap'),
+              icon: Icons.apps_rounded,
+              label: '查看热力图',
+              glyphSize: 24,
+              onTap: _showFocusHeatmap,
+            ),
+            HeaderAction(
+              painter: CalendarDayPainter(day: now.day, color: p.ink),
+              label: '选择统计日期',
+              glyphSize: 22,
+              onTap: () => _pickDate(context),
+            ),
+          ],
         ),
       ),
       children: [
@@ -93,14 +106,14 @@ class _StatsPageState extends State<StatsPage> {
           radius: 20,
           padding: EdgeInsets.symmetric(
             horizontal: 18,
-            vertical: compact ? 10 : 14,
+            vertical: compact ? 8 : 14,
           ),
           child: Column(
             children: [
               SectionTitle(
                 '累计专注',
                 fontSize: 15,
-                spacing: compact ? 6 : 10,
+                spacing: compact ? 5 : 9,
                 trailing: Text(
                   '连续 ${stats.streak} 天',
                   style: TextStyle(fontSize: 11, color: p.muted),
@@ -113,7 +126,14 @@ class _StatsPageState extends State<StatsPage> {
                     '专注次数',
                     _value(context, c.state.sessions.length, '次'),
                   ),
-                  _metric(context, '专注时长', _duration(context, stats.total)),
+                  const SizedBox(width: 8),
+                  _metric(
+                    context,
+                    '专注时长',
+                    _duration(context, stats.total),
+                    flex: 13,
+                  ),
+                  const SizedBox(width: 8),
                   _metric(
                     context,
                     '日均时长',
@@ -125,70 +145,40 @@ class _StatsPageState extends State<StatsPage> {
           ),
         ),
         gap,
-        _distributionCard(context, range, now, total),
+        _distributionCard(context, range, now, total, compact: compact),
         gap,
         Surface(
           key: const ValueKey('statistics-heatmap'),
           radius: 20,
           padding: EdgeInsets.symmetric(
             horizontal: 18,
-            vertical: compact ? 8 : 12,
+            vertical: compact ? 8 : 14,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SectionTitle(
-                '${anchor.year} 年专注热力图',
-                fontSize: 15,
-                spacing: compact ? 4 : 7,
-                trailing: Material(
-                  color: p.well,
-                  borderRadius: BorderRadius.circular(16),
-                  child: InkWell(
-                    key: const ValueKey('view-focus-heatmap'),
-                    onTap: _showFocusHeatmap,
-                    enableFeedback: false,
-                    borderRadius: BorderRadius.circular(16),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
-                      ),
-                      child: Text(
-                        '查看热力图',
-                        style: TextStyle(fontSize: 11, color: p.ink),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Heatmap(
-                year: anchor.year,
-                days: stats.days,
-                selected: dayStart(anchor),
-                onSelected: (d) {
-                  c.feedback();
-                  setState(() {
-                    anchor = d;
-                    period = FocusPeriod.day;
-                  });
-                  if (list.hasClients) {
-                    if (MediaQuery.disableAnimationsOf(context)) {
-                      list.jumpTo(0);
-                    } else {
-                      list.animateTo(
-                        0,
-                        duration: focusToggleTime,
-                        curve: focusEaseOut,
-                      );
-                    }
-                  }
-                  c.message(
-                    '${dateText(d)} · ${durationText(stats.days[dayKey(d)] ?? 0)}',
+          child: Heatmap(
+            year: anchor.year,
+            days: stats.days,
+            selected: dayStart(anchor),
+            onSelected: (d) {
+              c.feedback();
+              setState(() {
+                anchor = d;
+                period = FocusPeriod.day;
+              });
+              if (list.hasClients) {
+                if (MediaQuery.disableAnimationsOf(context)) {
+                  list.jumpTo(0);
+                } else {
+                  list.animateTo(
+                    0,
+                    duration: focusToggleTime,
+                    curve: focusEaseOut,
                   );
-                },
-              ),
-            ],
+                }
+              }
+              c.message(
+                '${dateText(d)} · ${durationText(stats.days[dayKey(d)] ?? 0)}',
+              );
+            },
           ),
         ),
         SizedBox(height: compact ? 4 : 9),
@@ -215,44 +205,37 @@ class _StatsPageState extends State<StatsPage> {
     BuildContext context,
     PeriodRange range,
     DateTime now,
-    int total,
-  ) {
+    int total, {
+    required bool compact,
+  }) {
     return Surface(
       key: const ValueKey('statistics-distribution'),
       radius: 20,
-      padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+      padding: EdgeInsets.fromLTRB(18, compact ? 5 : 10, 18, compact ? 10 : 15),
       child: Column(
         children: [
           _distributionHeading(context, range, now),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: _duration(context, total, size: 22),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ChoiceBar<FocusPeriod>(
-                  key: const ValueKey('statistics-periods'),
-                  compact: true,
-                  values: FocusPeriod.values,
-                  selected: period,
-                  label: (v) => v.label,
-                  onChanged: (v) {
-                    if (period == v) return;
-                    setState(() {
-                      period = v;
-                    });
-                  },
-                ),
-              ),
-            ],
+          SizedBox(height: compact ? 3 : 6),
+          FractionallySizedBox(
+            widthFactor: .68,
+            child: ChoiceBar<FocusPeriod>(
+              key: const ValueKey('statistics-periods'),
+              compact: true,
+              values: FocusPeriod.values,
+              selected: period,
+              label: (v) => v.label,
+              onChanged: (v) {
+                if (period == v) return;
+                setState(() {
+                  period = v;
+                });
+              },
+            ),
           ),
-          const SizedBox(height: 10),
+          SizedBox(height: compact ? 10 : 15),
           DistributionChart(
+            compact: compact,
+            legendKey: ValueKey((period, range.start)),
             items: c.statistics.distribution(range),
             total: total,
           ),
@@ -367,137 +350,351 @@ class _StatsPageState extends State<StatsPage> {
     );
   }
 
-  Widget _metric(BuildContext context, String label, Widget value) => Expanded(
+  Widget _metric(
+    BuildContext context,
+    String label,
+    Widget value, {
+    int flex = 10,
+  }) => Expanded(
+    flex: flex,
     child: Column(
       children: [
+        SizedBox(height: 27, child: Center(child: value)),
+        const SizedBox(height: 1),
         Text(
           label,
           style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
         ),
-        const SizedBox(height: 3),
-        SizedBox(height: 27, child: Center(child: value)),
       ],
-    ),
-  );
-
-  Widget _duration(BuildContext context, int ms, {double size = 20}) {
-    if (ms >= 3600000) {
-      return HoursMinutesText(milliseconds: ms, numberSize: size, unitSize: 10);
-    }
-    if (ms > 0 && ms < 60000) {
-      return _value(context, ms ~/ 1000, '秒', size: size);
-    }
-    return _value(context, ms ~/ 60000, '分钟', size: size);
-  }
-
-  Widget _value(
-    BuildContext context,
-    int count,
-    String unit, {
-    double size = 20,
-  }) => FittedBox(
-    fit: BoxFit.scaleDown,
-    child: Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(
-            text: '$count',
-            style: TextStyle(fontSize: size, fontWeight: FontWeight.w600),
-          ),
-          TextSpan(
-            text: ' $unit',
-            style: TextStyle(fontSize: 10, color: AppColors.of(context).muted),
-          ),
-        ],
-      ),
     ),
   );
 }
 
-class DistributionChart extends StatelessWidget {
+Widget _duration(BuildContext context, int ms, {double size = 20}) {
+  if (ms >= 3600000) {
+    return HoursMinutesText(milliseconds: ms, numberSize: size, unitSize: 10);
+  }
+  if (ms > 0 && ms < 60000) {
+    return _value(context, ms ~/ 1000, '秒', size: size);
+  }
+  return _value(context, ms ~/ 60000, '分钟', size: size);
+}
+
+Widget _value(
+  BuildContext context,
+  int count,
+  String unit, {
+  double size = 20,
+}) => FittedBox(
+  fit: BoxFit.scaleDown,
+  child: Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(
+          text: '$count',
+          style: TextStyle(fontSize: size, fontWeight: FontWeight.w600),
+        ),
+        TextSpan(
+          text: ' $unit',
+          style: TextStyle(fontSize: 10, color: AppColors.of(context).muted),
+        ),
+      ],
+    ),
+  ),
+);
+
+class CalendarDayPainter extends CustomPainter {
+  const CalendarDayPainter({required this.day, required this.color});
+
+  final int day;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.shortestSide / 24);
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.1
+      ..strokeCap = StrokeCap.round;
+    canvas.drawRRect(
+      RRect.fromLTRBR(2.6, 4.2, 21.4, 21.4, const Radius.circular(4.6)),
+      pen,
+    );
+    for (final x in const [7.7, 16.3]) {
+      canvas.drawLine(Offset(x, 2.35), Offset(x, 4.35), pen);
+    }
+    canvas.drawRRect(
+      RRect.fromLTRBR(3.4, 4.45, 20.6, 7.3, const Radius.circular(1.6)),
+      pen..style = PaintingStyle.fill,
+    );
+    final digits = TextPainter(
+      text: TextSpan(
+        text: '$day',
+        style: TextStyle(
+          fontFamily: 'Roboto',
+          fontSize: 10.5,
+          letterSpacing: -.45,
+          fontWeight: FontWeight.w700,
+          height: 1,
+          color: color,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    digits.paint(
+      canvas,
+      Offset(11.8 - digits.width / 2, 14.65 - digits.height / 2),
+    );
+    digits.dispose();
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(CalendarDayPainter oldDelegate) =>
+      oldDelegate.day != day || oldDelegate.color != color;
+}
+
+class DistributionChart extends StatefulWidget {
   final List<Distribution> items;
   final int total;
+  final bool compact;
+  final Key? legendKey;
   const DistributionChart({
     super.key,
     required this.items,
     required this.total,
+    this.compact = false,
+    this.legendKey,
   });
+
+  @override
+  State<DistributionChart> createState() => _DistributionChartState();
+}
+
+class _DistributionChartState extends State<DistributionChart> {
+  // The legend must not inherit the outer statistics page's saved scroll offset.
+  final _legendScroll = ScrollController(keepScrollOffset: false);
+  late List<double> shares = _shares();
+
+  List<double> _shares() => [
+    for (final item in widget.items)
+      widget.total > 0 ? item.duration / widget.total : 0.0,
+  ];
+
+  @override
+  void didUpdateWidget(DistributionChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = _shares();
+    // Keep the tween target stable on unrelated timer ticks.
+    if (!listEquals(shares, next)) shares = next;
+  }
+
+  @override
+  void dispose() {
+    _legendScroll.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AppColors.of(context);
-    if (items.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        child: Text('暂无专注记录', style: TextStyle(color: p.muted, fontSize: 12)),
-      );
-    }
-    final rowHeight = math.max(
-      30.0,
-      MediaQuery.textScalerOf(context).scale(13) * 1.6 + 8,
-    );
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: rowHeight * 3),
-      child: SingleChildScrollView(
-        primary: false,
-        child: Column(
-          children: [
-            for (final (i, item) in items.indexed)
-              SizedBox(
-                height: rowHeight,
-                key: ValueKey('distribution-task-${item.taskId}'),
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        item.title,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final items = widget.items;
+    final textScale = MediaQuery.textScalerOf(context);
+    final lineHeight = (textScale.scale(13) + textScale.scale(10)) * 1.2 + 5;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final diameter = math.min(
+          widget.compact ? 104.0 : 120.0,
+          box.maxWidth * .42,
+        );
+        final rowHeight = math.max(diameter / 3, lineHeight);
+        return SizedBox(
+          height: rowHeight * 3,
+          child: Row(
+            children: [
+              SizedBox.square(
+                key: const ValueKey('distribution-donut'),
+                dimension: diameter,
+                child: TweenAnimationBuilder<List<double>>(
+                  tween: _ShareTween(shares),
+                  duration: reduced ? Duration.zero : focusToggleTime,
+                  curve: focusEaseOut,
+                  builder: (context, values, child) => CustomPaint(
+                    painter: _RingPainter(values, p),
+                    child: child,
+                  ),
+                  child: Center(
+                    child: FractionallySizedBox(
+                      widthFactor: .60,
+                      child: _duration(context, widget.total, size: 21),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 6,
-                      child: LinearProgressIndicator(
-                        value: total > 0 ? item.duration / total : 0,
-                        minHeight: 8,
-                        color: Color.lerp(
-                          p.ink,
-                          p.card,
-                          math.min(i * .20, .60),
-                        ),
-                        backgroundColor: p.well,
-                        borderRadius: BorderRadius.circular(6),
-                        semanticsLabel: item.title,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 3,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
-                        child: Text(
-                          durationText(item.duration),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-          ],
-        ),
-      ),
+              SizedBox(width: box.maxWidth < 280 ? 12 : 20),
+              Expanded(
+                child: items.isEmpty
+                    ? Center(
+                        child: Text(
+                          '暂无专注记录',
+                          style: TextStyle(fontSize: 12, color: p.muted),
+                        ),
+                      )
+                    : ListView.builder(
+                        key: widget.legendKey,
+                        controller: _legendScroll,
+                        shrinkWrap: true,
+                        itemCount: items.length,
+                        itemExtent: rowHeight,
+                        padding: EdgeInsets.zero,
+                        itemBuilder: (context, i) =>
+                            _legend(items[i], shares[i], i, p),
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
+
+  Widget _legend(Distribution item, double share, int index, AppColors p) {
+    final percent = share * 100;
+    final label = percent < 1
+        ? '<1%'
+        : percent > 99 && percent < 100
+        ? '>99%'
+        : '${percent.round()}%';
+    return Row(
+      key: ValueKey('distribution-task-${item.taskId}'),
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: _sliceColor(p, index),
+          ),
+          child: const SizedBox.square(dimension: 8),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  height: 1.2,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 2),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  durationText(item.duration),
+                  maxLines: 1,
+                  style: TextStyle(color: p.muted, fontSize: 10, height: 1.2),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(label, style: TextStyle(fontSize: 12, color: p.muted)),
+      ],
+    );
+  }
+}
+
+Color _sliceColor(AppColors p, int index) {
+  const levels = [0.0, .32, .55, .74, .18, .44, .66];
+  return Color.lerp(p.ink, p.card, levels[index % levels.length])!;
+}
+
+// Interpolate by visible rank, fading missing slices to zero on period changes.
+class _ShareTween extends Tween<List<double>> {
+  _ShareTween(List<double> shares) : super(end: shares);
+
+  @override
+  List<double> lerp(double t) {
+    final a = begin!, b = end!;
+    return List.generate(
+      math.max(a.length, b.length),
+      (i) =>
+          (i < a.length ? a[i] * (1 - t) : 0.0) +
+          (i < b.length ? b[i] * t : 0.0),
+    );
+  }
+}
+
+class _RingPainter extends CustomPainter {
+  const _RingPainter(this.values, this.colors);
+  final List<double> values;
+  final AppColors colors;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final outer = size.shortestSide / 2;
+    final thickness = outer * .27;
+    final radius = outer - thickness / 2;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = thickness;
+    if (values.isEmpty || values.first >= 1) {
+      canvas.drawCircle(
+        center,
+        radius,
+        paint..color = values.isEmpty ? colors.well : colors.ink,
+      );
+      return;
+    }
+    var angle = -math.pi / 2;
+    for (final (index, share) in values.indexed) {
+      final sweep = share * 2 * math.pi;
+      if (sweep <= 0) continue;
+      // Limit both gap and rounding to keep even very short tasks visible.
+      final corner = math.min(1.6, sweep * radius / 8);
+      final inset = math.min(1.2 + corner, sweep * radius / 4) / radius;
+      final start = angle + inset;
+      final arc = sweep - 2 * inset;
+      final path = Path()
+        ..arcTo(
+          Rect.fromCircle(center: center, radius: outer - corner),
+          start,
+          arc,
+          false,
+        )
+        ..arcTo(
+          Rect.fromCircle(center: center, radius: outer - thickness + corner),
+          start + arc,
+          -arc,
+          false,
+        )
+        ..close();
+      paint.color = _sliceColor(colors, index);
+      canvas.drawPath(path, paint..style = PaintingStyle.fill);
+      canvas.drawPath(
+        path,
+        paint
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = 2 * corner,
+      );
+      angle += sweep;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RingPainter old) =>
+      old.colors != colors || !listEquals(old.values, values);
 }
 
 class Heatmap extends StatefulWidget {
@@ -517,8 +714,10 @@ class Heatmap extends StatefulWidget {
 }
 
 class _HeatmapState extends State<Heatmap> {
-  static const _weekWidth = 15.0;
-  final scroll = ScrollController();
+  static const _gap = 3.0;
+  // Use whole weeks across the viewport, including both ends of the year.
+  double _weekWidth(double width) => width / math.max(1, (width / 17).round());
+  final scroll = ScrollController(keepScrollOffset: false);
   int get year => widget.year;
   Map<String, int> get days => widget.days;
   DateTime get selected => widget.selected;
@@ -541,9 +740,11 @@ class _HeatmapState extends State<Heatmap> {
     final first = beijingCalendar(year);
     final start = beijingCalendar(year, 1, 2 - first.weekday);
     final week = selected.difference(start).inDays ~/ 7;
-    final halfView = (scroll.position.viewportDimension / (2 * _weekWidth))
-        .floor();
-    final offset = ((week - halfView) * _weekWidth)
+    final viewport = scroll.position.viewportDimension;
+    if (viewport <= 0) return;
+    final pitch = _weekWidth(viewport);
+    final halfView = (viewport / pitch).round() ~/ 2;
+    final offset = ((week - halfView) * pitch)
         .clamp(0.0, scroll.position.maxScrollExtent)
         .toDouble();
     scroll.jumpTo(offset);
@@ -555,10 +756,6 @@ class _HeatmapState extends State<Heatmap> {
     super.dispose();
   }
 
-  Color levelColor(int ms, AppColors p) {
-    return focusHeatmapColor(ms, p);
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = AppColors.of(context),
@@ -567,97 +764,47 @@ class _HeatmapState extends State<Heatmap> {
         now = dayStart(beijingNow());
     final start = beijingCalendar(year, 1, 2 - first.weekday);
     final count = (last.difference(start).inDays / 7).ceil();
-    return Column(
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 18, right: 7),
-              child: Column(
-                children: [
-                  for (var day = 0; day < 7; day++)
-                    SizedBox(
-                      height: 15,
-                      child: Text(
-                        day.isEven
-                            ? ['一', '二', '三', '四', '五', '六', '日'][day]
-                            : '',
-                        style: TextStyle(fontSize: 8, color: p.muted),
+    return LayoutBuilder(
+      builder: (context, space) {
+        final pitch = _weekWidth(space.maxWidth);
+        return SingleChildScrollView(
+          controller: scroll,
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (var week = 0; week < count; week++)
+                SizedBox(
+                  width: pitch,
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: 18,
+                        child: Text(
+                          _monthLabel(start, week),
+                          style: TextStyle(fontSize: 8, color: p.muted),
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
+                        ),
                       ),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              // Keep the first and last visible weeks intact at either scroll limit.
-              child: LayoutBuilder(
-                builder: (context, space) => Padding(
-                  padding: EdgeInsets.only(left: space.maxWidth % _weekWidth),
-                  child: SingleChildScrollView(
-                    controller: scroll,
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (var week = 0; week < count; week++)
-                          Column(
-                            children: [
-                              SizedBox(
-                                height: 18,
-                                width: _weekWidth,
-                                child: Text(
-                                  _monthLabel(start, week),
-                                  style: TextStyle(fontSize: 7, color: p.muted),
-                                  maxLines: 1,
-                                  softWrap: false,
-                                  overflow: TextOverflow.visible,
-                                ),
-                              ),
-                              for (var day = 0; day < 7; day++)
-                                _cell(
-                                  context,
-                                  beijingCalendar(
-                                    start.year,
-                                    start.month,
-                                    start.day + week * 7 + day,
-                                  ),
-                                  now,
-                                  p,
-                                ),
-                            ],
+                      for (var day = 0; day < 7; day++)
+                        _cell(
+                          beijingCalendar(
+                            start.year,
+                            start.month,
+                            start.day + week * 7 + day,
                           ),
-                      ],
-                    ),
+                          now,
+                          p,
+                          pitch,
+                        ),
+                    ],
                   ),
                 ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            Text('少', style: TextStyle(fontSize: 9, color: p.muted)),
-            const SizedBox(width: 6),
-            for (final ms in heatmapSamples)
-              Padding(
-                padding: const EdgeInsets.only(right: 3),
-                child: Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: levelColor(ms, p),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-            const SizedBox(width: 3),
-            Text('多', style: TextStyle(fontSize: 9, color: p.muted)),
-          ],
-        ),
-      ],
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -673,12 +820,12 @@ class _HeatmapState extends State<Heatmap> {
     return '';
   }
 
-  Widget _cell(BuildContext context, DateTime date, DateTime now, AppColors p) {
+  Widget _cell(DateTime date, DateTime now, AppColors p, double pitch) {
     final inYear = date.year == year,
         future = date.isAfter(now),
         ms = days[dayKey(date)] ?? 0;
-    return Padding(
-      padding: const EdgeInsets.only(right: 3, bottom: 3),
+    return SizedBox.square(
+      dimension: pitch,
       child: Semantics(
         button: inYear && !future,
         label: '${dateText(date)}，${durationText(ms)}',
@@ -686,16 +833,16 @@ class _HeatmapState extends State<Heatmap> {
         child: Tooltip(
           message: inYear ? '${dateText(date)} · ${durationText(ms)}' : '',
           child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
             onTap: inYear && !future ? () => widget.onSelected(date) : null,
             child: Container(
-              width: 12,
-              height: 12,
+              margin: const EdgeInsets.all(_gap / 2),
               decoration: BoxDecoration(
                 color: !inYear
                     ? Colors.transparent
                     : future
                     ? p.well.withValues(alpha: .4)
-                    : levelColor(ms, p),
+                    : focusHeatmapColor(ms, p),
                 borderRadius: BorderRadius.circular(3),
                 border: inYear && date == selected
                     ? Border.all(color: p.blue, width: 1.5)

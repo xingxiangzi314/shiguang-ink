@@ -173,7 +173,7 @@ void main() {
       expect(find.text('${now.year - 1}年${now.month}月'), findsOneWidget);
       await tester.tap(find.byTooltip('关闭热力图'));
       await tester.pumpAndSettle();
-      expect(find.text('${now.year} 年专注热力图'), findsOneWidget);
+      expect(tester.widget<Heatmap>(find.byType(Heatmap)).year, now.year);
       expect(tester.takeException(), isNull);
     },
   );

@@ -22,7 +22,9 @@ class _CtdpHistoryPageState extends State<CtdpHistoryPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    resizeToAvoidBottomInset: false,
     body: SafeArea(
+      maintainBottomViewPadding: true,
       child: AnimatedBuilder(
         animation: c,
         builder: (context, _) => PageLayout(

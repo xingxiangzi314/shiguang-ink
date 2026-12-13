@@ -125,7 +125,7 @@ class _CtdpTestToolsPageState extends State<CtdpTestToolsPage> {
   };
   Future<void> edit(Json item, bool rule, {bool current = false}) async {
     if (locked) return;
-    await showDialog<void>(
+    await showInputDialog<void>(
       context: context,
       builder: (_) => CtdpTestEditDialog(
         controller: c,
@@ -176,7 +176,9 @@ class _CtdpTestToolsPageState extends State<CtdpTestToolsPage> {
         for (final h in data.history.reversed) {...h, 'current': false},
       ];
       return Scaffold(
+        resizeToAvoidBottomInset: false,
         body: SafeArea(
+          maintainBottomViewPadding: true,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -281,10 +283,10 @@ class _CtdpTestToolsPageState extends State<CtdpTestToolsPage> {
                                         onPressed: locked
                                             ? null
                                             : () => delete(rule, true),
-                                        icon: Icon(
+                                        color: p.dangerInk,
+                                        icon: const Icon(
                                           Icons.delete_outline_rounded,
                                           size: 19,
-                                          color: p.coralInk,
                                         ),
                                       ),
                                     ],
@@ -363,10 +365,10 @@ class _CtdpTestToolsPageState extends State<CtdpTestToolsPage> {
                                         onPressed: locked
                                             ? null
                                             : () => delete(chain, false),
-                                        icon: Icon(
+                                        color: p.dangerInk,
+                                        icon: const Icon(
                                           Icons.delete_outline_rounded,
                                           size: 19,
-                                          color: p.coralInk,
                                         ),
                                       ),
                                     ],

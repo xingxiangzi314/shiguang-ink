@@ -91,6 +91,7 @@ class _ShiguangAppState extends State<ShiguangApp> {
       title: '确认恢复备份？',
       copy: '即将恢复 $tasks 个任务与 $records 条记录，并替换当前本机数据。',
       confirm: '恢复',
+      danger: true,
     );
   }
 
@@ -485,6 +486,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
                         child: child,
                       ),
                       child: Scaffold(
+                        resizeToAvoidBottomInset: false,
                         backgroundColor: Colors.transparent,
                         extendBody: false,
                         body: SafeArea(
@@ -498,6 +500,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
                         ),
                         bottomNavigationBar: c.loaded
                             ? SafeArea(
+                                maintainBottomViewPadding: true,
                                 top: false,
                                 minimum: const EdgeInsets.fromLTRB(
                                   18,

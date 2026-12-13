@@ -47,6 +47,40 @@ void main() {
     expect(palette(tester).card, const AppColors(true).card);
   });
 
+  testWidgets('外观主题卡片独立排列，明暗主题下选项清晰可读', (tester) async {
+    final c = await mount(tester);
+    for (final mode in ['light', 'dark', 'system']) {
+      await tester.tap(find.text('外观主题'));
+      await tester.pumpAndSettle();
+      double bottom = 0;
+      for (final option in ['system', 'light', 'dark']) {
+        final item = find.byKey(ValueKey('theme-option-$option'));
+        final card = tester.widget<Material>(item);
+        final bounds = tester.getRect(item);
+        expect(bounds.top, greaterThan(bottom));
+        bottom = bounds.bottom;
+        expect(card.borderRadius, isNotNull);
+        final label = find.descendant(of: item, matching: find.byType(Text));
+        final fg = DefaultTextStyle.of(
+          tester.element(label),
+        ).style.color!.computeLuminance();
+        final bg = card.color!.computeLuminance();
+        expect(
+          fg > bg ? (fg + .05) / (bg + .05) : (bg + .05) / (fg + .05),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          find.descendant(of: item, matching: find.byIcon(Icons.check_rounded)),
+          option == mode ? findsOneWidget : findsNothing,
+        );
+      }
+      final next = mode == 'light' ? 'dark' : 'system';
+      await tester.tap(find.byKey(ValueKey('theme-option-$next')));
+      await tester.pumpAndSettle();
+      expect(c.state.settings.theme, next);
+    }
+  });
+
   testWidgets('连点主题入口与选项只打开一个面板且只保存一次', (tester) async {
     final c = await mount(tester);
     await tester.ensureVisible(find.text('外观主题'));
@@ -161,12 +195,12 @@ void main() {
 
   testWidgets('隐藏统计页保留状态且不参与主题逐帧重绘', (tester) async {
     final c = await mount(tester);
-    await tester.tap(find.text('统计数据').last);
+    await tester.tap(find.byTooltip('统计数据').last);
     await tester.pumpAndSettle();
     final stats = tester.state(find.byType(StatsPage));
     final statsWidget = tester.widget(find.byType(StatsPage));
     final oldTheme = Theme.of(tester.element(find.byType(StatsPage)));
-    await tester.tap(find.text('设置').last);
+    await tester.tap(find.byTooltip('设置').last);
     await tester.pumpAndSettle();
     await c.command('setting', {'key': 'theme', 'value': 'dark'});
     await tester.pumpAndSettle();
@@ -174,7 +208,7 @@ void main() {
     expect(Theme.of(tester.element(hidden)), oldTheme);
     expect(tester.widget(hidden), same(statsWidget));
     expect(tester.state(hidden), same(stats));
-    await tester.tap(find.text('统计数据').last);
+    await tester.tap(find.byTooltip('统计数据').last);
     await tester.pumpAndSettle();
     expect(tester.state(find.byType(StatsPage)), same(stats));
     expect(

@@ -5,6 +5,7 @@ import 'package:shiguang_focus/ctdp_ui.dart';
 import 'package:shiguang_focus/ctdp_timeline.dart';
 import 'package:shiguang_focus/main.dart';
 import 'package:shiguang_focus/models.dart';
+import 'package:shiguang_focus/ui.dart';
 
 import 'ctdp_gateway.dart';
 import 'record_navigation.dart';
@@ -78,6 +79,8 @@ void main() {
       final c = await mountProtocol(tester, g);
       final goal = c.state.active!.goal;
       final count = c.state.ctdp.mainCount;
+      await tester.tap(find.byTooltip('专注'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('暂停专注').first);
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -152,6 +155,11 @@ void main() {
       await tester.tap(up);
       await tester.pumpAndSettle();
       expect(find.text('更改专注链计时方式？'), findsOneWidget);
+      final archive = tester.element(find.text('归档并更改'));
+      expect(
+        DefaultTextStyle.of(archive).style.color,
+        AppColors.of(archive).dangerInk,
+      );
       expect(g.requests.where((r) => r.name == 'ctdpConfigure'), isEmpty);
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
@@ -169,10 +177,14 @@ void main() {
   testWidgets(
     'Count-up clock follows native protocol mode and actual elapsed time',
     (tester) async {
-      final c = await mountProtocol(tester, CtdpTestGateway('active-up'));
+      final gateway = CtdpTestGateway('active-up');
+      (gateway.data['settings'] as Json)['dial'] = 'digits';
+      final c = await mountProtocol(tester, gateway);
       expect(c.state.countingDown, isFalse);
       expect(c.state.clockMs, 750000);
-      expect(find.text('00:12:30'), findsOneWidget);
+      await tester.tap(find.byTooltip('专注'));
+      await tester.pumpAndSettle();
+      expect(find.text('12:30'), findsOneWidget);
       expect(find.textContaining('正计时'), findsWidgets);
     },
   );
@@ -236,7 +248,7 @@ void main() {
       expect(find.text('专注链 · 节点 #13'), findsOneWidget);
       expect(find.text('专注链 · 链条归档'), findsOneWidget);
       final historyTab = find.text('CTDP 历史');
-      final tabBounds = tester.getRect(historyTab);
+      final tabCenter = tester.getCenter(historyTab);
       final more = find.byKey(const ValueKey('ctdp-timeline-more'));
       for (var page = 0; page < 4 && more.evaluate().isNotEmpty; page++) {
         for (
@@ -255,7 +267,8 @@ void main() {
       }
       expect(find.text('较早预约 0'), findsOneWidget);
       expect(find.text('专注链 · success'), findsNothing);
-      expect(tester.getRect(historyTab), tabBounds);
+      // The fixed heading shrinks about its center when the list scrolls.
+      expect(tester.getCenter(historyTab), tabCenter);
       expect(tester.takeException(), isNull);
     },
   );
@@ -309,6 +322,11 @@ void main() {
       expect(c.state.ctdp.mainCount, 12);
       expect(c.state.ctdp.auxCount, 8);
       expect(find.text('12:42'), findsOneWidget);
+      final cancel = tester.element(find.text('取消预约'));
+      expect(
+        DefaultTextStyle.of(cancel).style.color,
+        AppColors.of(cancel).dangerInk,
+      );
       expect(g.requests.last.name, 'ctdpReserve');
       await tester.tap(find.byKey(const ValueKey('ctdp-start-reserved')));
       await tester.pumpAndSettle();
@@ -342,10 +360,20 @@ void main() {
         ..respond('pause', 'interruption')
         ..respond('ctdpWithdraw', 'resumed');
       final c = await mountProtocol(tester, g);
+      await tester.tap(find.byTooltip('专注'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('暂停专注').first);
       await tester.pumpAndSettle();
       expect(find.text('本轮中断判定'), findsOneWidget);
       expect(c.state.active!.running, isFalse);
+      final decision = find.text('认定断链');
+      final colors = AppColors.of(tester.element(decision));
+      expect(tester.widget<Text>(decision).style!.color, colors.dangerInk);
+      await tester.tap(decision);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(decision).style!.color, colors.dangerOnInk);
+      final archive = tester.element(find.text('归档并结束本链'));
+      expect(DefaultTextStyle.of(archive).style.color, colors.dangerInk);
       await tester.tap(find.byKey(const ValueKey('ctdp-close-review')));
       await tester.pumpAndSettle();
       expect(c.state.ctdp.pending, isNull);

@@ -10,7 +10,7 @@ Future<void> openTimelineEventEditor(
   BuildContext context,
   FocusController controller,
   Json item,
-) => showDialog<void>(
+) => showInputDialog<void>(
   context: context,
   builder: (_) => _TimelineEventEditor(controller: controller, item: item),
 );

@@ -23,6 +23,11 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   static const _cardRadius = 20.0;
+  static const _themes = {
+    'system': (label: '跟随系统', icon: Icons.brightness_auto_outlined),
+    'light': (label: '明亮', icon: Icons.light_mode_outlined),
+    'dark': (label: '深色', icon: Icons.dark_mode_outlined),
+  };
   FocusController get controller => widget.controller;
   bool _themePending = false;
   @override
@@ -62,11 +67,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 Icons.dark_mode_outlined,
                 '外观主题',
                 '明亮、深色，或跟随系统',
-                value: {
-                  'system': '跟随系统',
-                  'dark': '深色',
-                  'light': '明亮',
-                }[settings.theme],
+                value: _themes[settings.theme]?.label,
                 onTap: () => _theme(context),
               ),
               _row(
@@ -155,6 +156,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 Icons.upload_rounded,
                 '恢复备份',
                 '从拾光 JSON 备份恢复本机数据',
+                danger: true,
                 onTap: () => _restore(context),
               ),
               _row(
@@ -213,12 +215,43 @@ class _SettingsPageState extends State<SettingsPage> {
     onTap: controller.busy ? null : onTap,
   );
 
-  Future<void> _goal(BuildContext context) => showModalBottomSheet<void>(
+  Future<void> _goal(BuildContext context) => showInputSheet<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
     builder: (_) => GoalEditor(controller: controller),
   );
+  Widget _themeCard(BuildContext context, String mode) {
+    final p = AppColors.of(context);
+    final option = _themes[mode]!;
+    final selected = controller.state.settings.theme == mode;
+    return Material(
+      key: ValueKey('theme-option-$mode'),
+      color: selected ? p.ink : p.well,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        selected: selected,
+        selectedColor: p.card,
+        textColor: p.ink,
+        iconColor: p.ink,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+        minLeadingWidth: 20,
+        horizontalTitleGap: 12,
+        leading: Icon(option.icon, size: 20),
+        title: Text(option.label),
+        titleTextStyle: Theme.of(context).textTheme.titleMedium?.copyWith(
+          fontSize: 15,
+          fontWeight: FontWeight.w600,
+        ),
+        trailing: selected ? const Icon(Icons.check_rounded, size: 21) : null,
+        onTap: () {
+          if (ModalRoute.isCurrentOf(context) == true) {
+            Navigator.pop(context, mode);
+          }
+        },
+      ),
+    );
+  }
+
   Future<void> _theme(BuildContext context) async {
     if (_themePending || controller.busy) return;
     _themePending = true;
@@ -236,27 +269,14 @@ class _SettingsPageState extends State<SettingsPage> {
                 reverseDuration: Duration(milliseconds: 120),
               ),
         builder: (ctx) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 18, 24, 22),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 22),
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              spacing: 10,
               children: [
-                const SectionTitle('外观主题'),
-                for (final entry in const {
-                  'system': '跟随系统',
-                  'light': '明亮',
-                  'dark': '深色',
-                }.entries)
-                  ListTile(
-                    title: Text(entry.value),
-                    trailing: controller.state.settings.theme == entry.key
-                        ? const Icon(Icons.check_rounded)
-                        : null,
-                    onTap: () {
-                      if (ModalRoute.of(ctx)?.isCurrent ?? false)
-                        Navigator.pop(ctx, entry.key);
-                    },
-                  ),
+                const SectionTitle('外观主题', spacing: 6),
+                for (final mode in _themes.keys) _themeCard(ctx, mode),
               ],
             ),
           ),
@@ -289,7 +309,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-const _appVersion = '2.3-a21';
+const _appVersion = '2.3-a24';
 
 class _AboutPage extends StatelessWidget {
   const _AboutPage({required this.controller});
@@ -400,7 +420,7 @@ class _AboutPage extends StatelessWidget {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(18),
                   ),
-                  foregroundColor: colors.blend(0xffbc3434, 0xffff8989),
+                  foregroundColor: colors.dangerInk,
                 ),
                 onPressed: () => _reset(context),
                 child: const Text('清空全部数据'),
@@ -478,12 +498,7 @@ class _GoalEditorState extends State<GoalEditor> {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      24,
-      18,
-      24,
-      MediaQuery.viewInsetsOf(context).bottom + 24,
-    ),
+    padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
     child: SingleChildScrollView(
       child: Form(
         key: form,

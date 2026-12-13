@@ -129,7 +129,7 @@ void main() {
         });
       }
       await launch(tester, gateway, size: const Size(360, 800));
-      await tester.tap(find.text('统计数据').last);
+      await tester.tap(find.byTooltip('统计数据').last);
       await tester.pumpAndSettle();
       final viewport = tester.getRect(
         find.byKey(const PageStorageKey('stats-scroll')),
@@ -155,7 +155,7 @@ void main() {
       );
       expect(donut.top - periods.bottom, closeTo(10, .01));
       expect(distribution.bottom - donut.bottom, closeTo(10, .01));
-      expect(donut.height, closeTo(120, .01));
+      expect(donut.height, closeTo(104, .01));
       expect(find.byKey(const ValueKey('statistics-overview')), findsNothing);
       final title = tester.getRect(find.text('专注时长分布'));
       final date = tester.getRect(
@@ -551,7 +551,7 @@ void main() {
       ],
     });
     await launch(tester, g, size: const Size(320, 720));
-    await tester.tap(find.text('统计数据').last);
+    await tester.tap(find.byTooltip('统计数据').last);
     await tester.pumpAndSettle();
     expect(find.text('专注趋势'), findsNothing);
     expect(
@@ -560,7 +560,7 @@ void main() {
     );
     expect(
       tester.getTopLeft(find.text('专注时长分布')).dy,
-      lessThan(tester.getTopLeft(find.text('${now.year} 年专注热力图')).dy),
+      lessThan(tester.getTopLeft(find.byType(Heatmap)).dy),
     );
     await tester.drag(
       find.byType(SingleChildScrollView).first,

@@ -27,10 +27,8 @@ class PlansPage extends StatelessWidget {
     void edit([Json? plan]) {
       if (controller.busy) return;
       controller.feedback();
-      showModalBottomSheet<void>(
+      showInputSheet<void>(
         context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
         builder: (_) => _PlanEditor(controller: controller, plan: plan),
       );
     }
@@ -399,12 +397,7 @@ class _PlanEditorState extends State<_PlanEditor> {
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          22,
-          14,
-          22,
-          24 + MediaQuery.viewInsetsOf(context).bottom,
-        ),
+        padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -415,6 +408,7 @@ class _PlanEditorState extends State<_PlanEditor> {
                   ? null
                   : IconButton(
                       tooltip: '删除计划',
+                      color: p.dangerInk,
                       onPressed: busy ? null : () => submit(delete: true),
                       icon: const Icon(Icons.delete_outline_rounded),
                     ),

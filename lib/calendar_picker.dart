@@ -14,9 +14,6 @@ Future<DateTime?> showFocusCalendar(
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: false,
-  backgroundColor: AppColors.of(context).dark
-      ? AppColors.of(context).card
-      : Colors.white,
   builder: (_) => _FocusCalendar(
     initialDate: initialDate,
     firstDate: firstDate,
@@ -76,7 +73,7 @@ class _FocusCalendarState extends State<_FocusCalendar> {
 
   Future<void> _enterDate() async {
     final form = GlobalKey<FormState>();
-    final date = await showDialog<DateTime>(
+    final date = await showInputDialog<DateTime>(
       context: context,
       builder: (ctx) {
         void submit() {
@@ -89,13 +86,15 @@ class _FocusCalendarState extends State<_FocusCalendar> {
           title: const Text('输入日期'),
           content: Form(
             key: form,
-            child: InputDatePickerFormField(
-              initialDate: selected,
-              firstDate: first,
-              lastDate: last,
-              autofocus: true,
-              onDateSubmitted: (_) => submit(),
-              onDateSaved: (date) => Navigator.pop(ctx, date),
+            child: DialogAutofocus(
+              builder: (node) => InputDatePickerFormField(
+                initialDate: selected,
+                firstDate: first,
+                lastDate: last,
+                focusNode: node,
+                onDateSubmitted: (_) => submit(),
+                onDateSaved: (date) => Navigator.pop(ctx, date),
+              ),
             ),
           ),
           actions: [
@@ -231,12 +230,10 @@ class _FocusCalendarState extends State<_FocusCalendar> {
   Widget _dateCell(AppColors p, DateTime date) {
     final enabled = _available(date), chosen = date == selected;
     final color = chosen
-        ? Colors.white
-        : !enabled
-        ? p.muted.withValues(alpha: .43)
-        : date.weekday >= DateTime.saturday || date == today
-        ? p.blueText
-        : p.ink;
+        ? p.card
+        : enabled
+        ? p.ink
+        : p.muted.withValues(alpha: .55);
     final shape = BorderRadius.circular(13);
     return Padding(
       padding: const EdgeInsets.all(2),
@@ -246,8 +243,14 @@ class _FocusCalendarState extends State<_FocusCalendar> {
         enabled: enabled,
         selected: chosen,
         child: Material(
-          color: chosen ? p.blue : Colors.transparent,
-          borderRadius: shape,
+          color: chosen ? p.ink : Colors.transparent,
+          animationDuration: Duration.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: shape,
+            side: date == today && enabled && !chosen
+                ? BorderSide(color: p.muted)
+                : BorderSide.none,
+          ),
           child: InkWell(
             borderRadius: shape,
             onTap: enabled ? () => setState(() => selected = date) : null,
@@ -257,7 +260,11 @@ class _FocusCalendarState extends State<_FocusCalendar> {
                 child: ExcludeSemantics(
                   child: Text(
                     '${date.day}',
-                    style: TextStyle(fontSize: 22, color: color),
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: chosen ? FontWeight.w600 : FontWeight.normal,
+                      color: color,
+                    ),
                   ),
                 ),
               ),

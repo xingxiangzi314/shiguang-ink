@@ -41,11 +41,19 @@ void main() {
         );
         final label = find.descendant(
           of: cell,
-          matching: find.text(heatmapCellDuration(value)),
+          matching: find.text(
+            value == 0 ? '${index + 1}' : heatmapCellDuration(value),
+          ),
         );
         final bg = (tester.widget<Container>(cell).decoration as BoxDecoration)
             .color!
             .computeLuminance();
+        if (index == heatmapSamples.length - 1) {
+          final decoration =
+              tester.widget<Container>(cell).decoration as BoxDecoration;
+          final border = decoration.border as Border;
+          expect(border.top.color, isNot(decoration.color));
+        }
         final fg = tester.widget<Text>(label).style!.color!.computeLuminance();
         expect(
           fg > bg ? (fg + .05) / (bg + .05) : (bg + .05) / (fg + .05),
@@ -119,6 +127,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('month-heatmap-2026-11-01')));
       await tester.pumpAndSettle();
       expect(find.text('查看当天'), findsNothing);
+      expect(find.text('11月1日 · 1 分钟'), findsOneWidget);
+      expect(find.text('0m'), findsNothing);
       final selectedCell = tester.widget<Container>(
         find.byKey(const ValueKey('month-heatmap-2026-11-01')),
       );
@@ -139,7 +149,7 @@ void main() {
     });
   }
 
-  testWidgets('Six-week month scrolls within a small viewport', (tester) async {
+  testWidgets('小屏六周月历完整可见，模式切换和日期居中', (tester) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -161,10 +171,27 @@ void main() {
       find.byKey(const ValueKey('month-heatmap-2026-03-31')),
       findsOneWidget,
     );
-    await tester.ensureVisible(
+    final frame = tester.getRect(
+      find.byKey(const ValueKey('focus-records-dialog-frame')),
+    );
+    for (final key in [
+      'heatmap-month',
+      'focus-records-view-mode',
+      'month-focus-summary',
+    ]) {
+      expect(
+        tester.getCenter(find.byKey(ValueKey(key))).dx,
+        closeTo(frame.center.dx, .1),
+      );
+    }
+    final grid = tester.getRect(
+      find.byKey(const ValueKey('month-calendar-scroll')),
+    );
+    final lastDay = tester.getRect(
       find.byKey(const ValueKey('month-heatmap-2026-03-31')),
     );
-    await tester.pumpAndSettle();
+    expect(lastDay.bottom, lessThanOrEqualTo(grid.bottom + .1));
+    expect(find.text('3月31日 · 暂无专注'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

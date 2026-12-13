@@ -33,9 +33,13 @@ class _AnnualFocusChartState extends State<AnnualFocusChart> {
     WidgetsBinding.instance.addPostFrameCallback((_) => centerMonth());
   }
 
+  // Show whole months and keep the selected month centered away from the ends.
+  double _monthWidth(double viewport) => viewport / (viewport >= 350 ? 5 : 3);
+
   void centerMonth({bool user = false}) {
     if (!mounted || !scroll.hasClients) return;
-    final target = (selected * 80 + 40 - scroll.position.viewportDimension / 2)
+    final viewport = scroll.position.viewportDimension;
+    final target = ((selected + .5) * _monthWidth(viewport) - viewport / 2)
         .clamp(0.0, scroll.position.maxScrollExtent)
         .toDouble();
     if (user) {
@@ -71,16 +75,6 @@ class _AnnualFocusChartState extends State<AnnualFocusChart> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          GestureDetector(
-            onDoubleTap: () => centerMonth(user: true),
-            child: Text(
-              '${widget.year}年${selected + 1}月 · ${monthlyFocusDuration(widget.points[selected].duration)}',
-              key: const ValueKey('annual-trend-summary'),
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: p.blue),
-            ),
-          ),
-          const SizedBox(height: 4),
           Expanded(
             child: Row(
               children: [
@@ -95,55 +89,57 @@ class _AnnualFocusChartState extends State<AnnualFocusChart> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      SingleChildScrollView(
-                        key: const ValueKey('annual-trend-scroll'),
-                        controller: scroll,
-                        scrollDirection: Axis.horizontal,
-                        child: SizedBox(
-                          width: 12 * 80,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              CustomPaint(
-                                painter: _AnnualPainter(
-                                  widget.points,
-                                  scale,
-                                  selected,
-                                  p.blue,
-                                  p.line,
-                                  textStyle,
+                      LayoutBuilder(
+                        builder: (context, constraints) => SingleChildScrollView(
+                          key: const ValueKey('annual-trend-scroll'),
+                          controller: scroll,
+                          scrollDirection: Axis.horizontal,
+                          child: SizedBox(
+                            width: 12 * _monthWidth(constraints.maxWidth),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                CustomPaint(
+                                  painter: _AnnualPainter(
+                                    widget.points,
+                                    scale,
+                                    selected,
+                                    p.blue,
+                                    p.line,
+                                    textStyle.copyWith(backgroundColor: p.card),
+                                  ),
                                 ),
-                              ),
-                              Row(
-                                children: [
-                                  for (var i = 0; i < 12; i++)
-                                    Expanded(
-                                      child: Semantics(
-                                        label:
-                                            '${widget.year}年${i + 1}月，${monthlyFocusDuration(widget.points[i].duration)}',
-                                        button: true,
-                                        selected: i == selected,
-                                        child: Tooltip(
-                                          message:
-                                              '${i + 1}月 · ${monthlyFocusDuration(widget.points[i].duration)}',
-                                          child: GestureDetector(
-                                            key: ValueKey(
-                                              'annual-trend-month-${i + 1}',
+                                Row(
+                                  children: [
+                                    for (var i = 0; i < 12; i++)
+                                      Expanded(
+                                        child: Semantics(
+                                          label:
+                                              '${widget.year}年${i + 1}月，${monthlyFocusDuration(widget.points[i].duration)}',
+                                          button: true,
+                                          selected: i == selected,
+                                          child: Tooltip(
+                                            message:
+                                                '${i + 1}月 · ${monthlyFocusDuration(widget.points[i].duration)}',
+                                            child: GestureDetector(
+                                              key: ValueKey(
+                                                'annual-trend-month-${i + 1}',
+                                              ),
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: () {
+                                                if (selected == i) return;
+                                                AppHaptics.selection();
+                                                setState(() => selected = i);
+                                              },
+                                              child: const SizedBox.expand(),
                                             ),
-                                            behavior: HitTestBehavior.opaque,
-                                            onTap: () {
-                                              if (selected == i) return;
-                                              AppHaptics.selection();
-                                              setState(() => selected = i);
-                                            },
-                                            child: const SizedBox.expand(),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                ],
-                              ),
-                            ],
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -162,6 +158,23 @@ class _AnnualFocusChartState extends State<AnnualFocusChart> {
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          GestureDetector(
+            onDoubleTap: () => centerMonth(user: true),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                '${widget.year}年${selected + 1}月 · ${monthlyFocusDuration(widget.points[selected].duration)}',
+                key: const ValueKey('annual-trend-summary'),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: p.ink,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
           ),
         ],
@@ -262,10 +275,11 @@ class _AnnualPainter extends CustomPainter {
           ..strokeWidth = .6,
       );
     }
+    final step = size.width / points.length;
     final offsets = List.generate(
       12,
       (i) => Offset(
-        i * 80 + 40,
+        (i + .5) * step,
         scale.y(points[i].duration / 3600000, size.height),
       ),
     );
@@ -273,9 +287,9 @@ class _AnnualPainter extends CustomPainter {
     for (var i = 1; i < offsets.length; i++) {
       final previous = offsets[i - 1], current = offsets[i];
       curve.cubicTo(
-        previous.dx + 32,
+        previous.dx + step * .4,
         previous.dy,
-        current.dx - 32,
+        current.dx - step * .4,
         current.dy,
         current.dx,
         current.dy,
@@ -326,10 +340,15 @@ class _AnnualPainter extends CustomPainter {
       if (point.duration > 0) {
         final label =
             '${point.duration ~/ 3600000}小时${point.duration ~/ 60000 % 60}分';
+        // Put the label below a low point so it stays off the slope.
+        final below =
+            baseline - position.dy > 22 &&
+            (i == 0 || offsets[i - 1].dy < position.dy) &&
+            (i == offsets.length - 1 || offsets[i + 1].dy < position.dy);
         _chartText(
           canvas,
           label,
-          Offset(position.dx, position.dy - 18),
+          Offset(position.dx, position.dy + (below ? 7 : -18)),
           style.copyWith(color: i == selected ? blue : style.color),
           centered: true,
         );

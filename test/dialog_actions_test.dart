@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,10 +6,70 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shiguang_focus/calendar_picker.dart';
 import 'package:shiguang_focus/controller.dart';
 import 'package:shiguang_focus/main.dart';
+import 'package:shiguang_focus/models.dart';
+import 'package:shiguang_focus/statistics.dart';
+import 'package:shiguang_focus/ui.dart';
 
 import 'test_gateway.dart';
 
+Color labelColor(WidgetTester tester, String label) {
+  final text = find.text(label);
+  return tester.widget<Text>(text).style?.color ??
+      DefaultTextStyle.of(tester.element(text)).style.color!;
+}
+
 void main() {
+  for (final dark in [false, true]) {
+    testWidgets('删除记录入口与确认使用风险色，编辑和取消保留原色 dark=$dark', (tester) async {
+      tester.view.physicalSize = const Size(384, 853);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final gateway = TestGateway();
+      gateway.data['settings']['theme'] = dark ? 'dark' : 'light';
+      final start = beijingEpoch(dayStart(beijingNow()));
+      await gateway.command('addSession', {
+        'taskId': 'math',
+        'startAt': start,
+        'endAt': start + 120000,
+      });
+      final controller = FocusController(gateway);
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        ShiguangApp(
+          controller: controller,
+          initialPage: 3,
+          startPolling: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('focus-record-manual-1'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      final colors = AppColors(dark);
+      expect(labelColor(tester, '删除记录'), colors.dangerInk);
+      expect(labelColor(tester, '编辑记录'), colors.ink);
+      for (final (fg, bg) in [
+        (colors.dangerInk, colors.well),
+        (colors.dangerInk, colors.card),
+        (colors.dangerOnInk, colors.ink),
+      ]) {
+        expect(fg.r, greaterThan(fg.g));
+        expect(fg.r, greaterThan(fg.b));
+        final a = fg.computeLuminance() + .05, b = bg.computeLuminance() + .05;
+        expect(a > b ? a / b : b / a, greaterThanOrEqualTo(4.5));
+      }
+      await tester.tap(find.text('删除记录'));
+      await tester.pumpAndSettle();
+      expect(labelColor(tester, '删除记录'), colors.dangerInk);
+      expect(labelColor(tester, '取消'), colors.ink);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(controller.state.sessions, hasLength(1));
+    });
+  }
+
   testWidgets('备份二次确认只在用户点击恢复后同意', (tester) async {
     final gateway = TestGateway();
     final messenger = tester.binding.defaultBinaryMessenger;
@@ -39,6 +98,10 @@ void main() {
       expect(find.text('确认恢复备份？'), findsOneWidget);
       final cancel = find.widgetWithText(FilledButton, '取消');
       final confirm = find.widgetWithText(FilledButton, '恢复');
+      expect(
+        labelColor(tester, '恢复'),
+        AppColors.of(tester.element(confirm)).dangerInk,
+      );
       final left = tester.getRect(cancel);
       final right = tester.getRect(confirm);
       expect(left.size, right.size);

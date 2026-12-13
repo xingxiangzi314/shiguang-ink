@@ -52,7 +52,7 @@ Future<void> toggleFocus(
   }
   controller.goalPromptOpen = true;
   try {
-    final confirmed = await showDialog<String>(
+    final confirmed = await showInputDialog<String>(
       context: context,
       builder: (_) => FocusGoalDialog(
         task: selected,
@@ -127,10 +127,8 @@ class _TodoPageState extends State<TodoPage> {
   void _openEditor([FocusTask? task]) {
     if (c.busy) return;
     c.feedback();
-    showModalBottomSheet<void>(
+    showInputSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
       builder: (_) => TaskEditor(controller: c, task: task),
     );
   }
@@ -586,10 +584,8 @@ class _FocusScreenState extends State<FocusScreen> {
     if (controller.busy) return;
     if (task != null && controller.state.ctdp.reservation?['taskId'] == task.id)
       return;
-    showModalBottomSheet<void>(
+    showInputSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
       builder: (_) => TaskEditor(controller: controller, task: task),
     );
   }
@@ -881,9 +877,7 @@ class _FocusScreenState extends State<FocusScreen> {
           if (active != null && !widget.compact && !pending)
             TextButton.icon(
               onPressed: c.busy ? null : () => finishFocus(context, c),
-              style: TextButton.styleFrom(
-                foregroundColor: p.blend(0xffbc3434, 0xffff8989),
-              ),
+              style: TextButton.styleFrom(foregroundColor: p.dangerInk),
               icon: const Icon(Icons.stop_rounded, size: 18),
               label: const Text('结束并保存'),
             ),
@@ -1242,106 +1236,103 @@ class _TaskEditorState extends State<TaskEditor> {
   Widget build(BuildContext context) {
     final creating = widget.task == null;
     const label = TextStyle(fontSize: 13);
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.only(bottom: 24),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
-          child: Form(
-            key: form,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SectionTitle(
-                  creating ? '新建学习任务' : '编辑当前任务',
-                  spacing: 6,
-                  trailing: creating
-                      ? const SizedBox(height: 48)
-                      : IconButton(
-                          tooltip: '删除任务',
-                          onPressed: saving ? null : _delete,
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
-                            size: 21,
-                            color: AppColors.of(context).muted,
-                          ),
-                        ),
-                ),
-                const Text('任务名称', style: label),
-                const SizedBox(height: 9),
-                TextFormField(
-                  controller: title,
-                  maxLength: 40,
-                  textInputAction: mode == 'down'
-                      ? TextInputAction.next
-                      : TextInputAction.done,
-                  decoration: const InputDecoration(
-                    hintText: '例如：读完一章书',
-                    counterText: '',
-                  ),
-                  validator: (v) =>
-                      v == null || v.trim().isEmpty ? '请输入任务名称' : null,
-                ),
-                const SizedBox(height: 22),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        '开启正计时',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 24),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+        child: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SectionTitle(
+                creating ? '新建学习任务' : '编辑当前任务',
+                spacing: 6,
+                trailing: creating
+                    ? const SizedBox(height: 48)
+                    : IconButton(
+                        tooltip: '删除任务',
+                        onPressed: saving ? null : _delete,
+                        color: AppColors.of(context).dangerInk,
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 21,
                         ),
                       ),
-                    ),
-                    Switch(
-                      value: mode == 'up',
-                      onChanged: saving
-                          ? null
-                          : (up) {
-                              widget.controller.feedback();
-                              setState(() => mode = up ? 'up' : 'down');
-                            },
-                    ),
-                  ],
+              ),
+              const Text('任务名称', style: label),
+              const SizedBox(height: 9),
+              TextFormField(
+                controller: title,
+                maxLength: 40,
+                textInputAction: mode == 'down'
+                    ? TextInputAction.next
+                    : TextInputAction.done,
+                decoration: const InputDecoration(
+                  hintText: '例如：读完一章书',
+                  counterText: '',
                 ),
-                if (mode == 'down') ...[
-                  const SizedBox(height: 22),
-                  const Text('倒计时时长（1–720 分钟）', style: label),
-                  const SizedBox(height: 9),
-                  TextFormField(
-                    controller: minutes,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w600,
+                validator: (v) =>
+                    v == null || v.trim().isEmpty ? '请输入任务名称' : null,
+              ),
+              const SizedBox(height: 22),
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '开启正计时',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    validator: (v) {
-                      final n = int.tryParse(v ?? '');
-                      return n == null || n < 1 || n > 720
-                          ? '请输入 1–720 分钟'
-                          : null;
-                    },
+                  ),
+                  Switch(
+                    value: mode == 'up',
+                    onChanged: saving
+                        ? null
+                        : (up) {
+                            widget.controller.feedback();
+                            setState(() => mode = up ? 'up' : 'down');
+                          },
                   ),
                 ],
+              ),
+              if (mode == 'down') ...[
                 const SizedBox(height: 22),
-                FilledButton(
-                  onPressed: saving ? null : _save,
-                  child: Text(
-                    saving
-                        ? '保存中…'
-                        : creating
-                        ? '创建任务'
-                        : '保存修改',
+                const Text('倒计时时长（1–720 分钟）', style: label),
+                const SizedBox(height: 9),
+                TextFormField(
+                  controller: minutes,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w600,
                   ),
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  validator: (v) {
+                    final n = int.tryParse(v ?? '');
+                    return n == null || n < 1 || n > 720
+                        ? '请输入 1–720 分钟'
+                        : null;
+                  },
                 ),
               ],
-            ),
+              const SizedBox(height: 22),
+              FilledButton(
+                onPressed: saving ? null : _save,
+                child: Text(
+                  saving
+                      ? '保存中…'
+                      : creating
+                      ? '创建任务'
+                      : '保存修改',
+                ),
+              ),
+            ],
           ),
         ),
       ),

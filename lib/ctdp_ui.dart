@@ -22,10 +22,8 @@ Text protocolButtonText(BuildContext context, String text, {Color? color}) =>
 Future<void> showProtocolReview(BuildContext context, FocusController c) async {
   if (c.state.ctdp.pending == null) return;
   final canWithdraw = c.state.canWithdrawInterruption;
-  await showModalBottomSheet<void>(
+  await showInputSheet<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
     isDismissible: !canWithdraw,
     enableDrag: !canWithdraw,
     builder: (_) => ProtocolReviewSheet(controller: c),
@@ -184,6 +182,7 @@ class CtdpCard extends StatelessWidget {
             DialogActions(
               secondaryKey: const ValueKey('ctdp-cancel-reservation'),
               secondaryLabel: '取消预约',
+              secondaryDanger: true,
               onSecondary: controller.busy
                   ? null
                   : () async {
@@ -417,12 +416,7 @@ class _ProtocolReviewSheetState extends State<ProtocolReviewSheet> {
             maxHeight: MediaQuery.sizeOf(context).height * .9,
           ),
           child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              24,
-              20,
-              24,
-              MediaQuery.viewInsetsOf(context).bottom + 24,
-            ),
+            padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
@@ -574,6 +568,7 @@ class _ProtocolReviewSheetState extends State<ProtocolReviewSheet> {
                   ChoiceBar<bool>(
                     values: const [false, true],
                     selected: breaking,
+                    dangerValue: true,
                     label: (value) => value ? '认定断链' : '允许 · 下必为例',
                     compact: true,
                     onChanged: c.busy
@@ -755,7 +750,7 @@ class _ProtocolReviewSheetState extends State<ProtocolReviewSheet> {
                       style: breaking
                           ? FilledButton.styleFrom(
                               backgroundColor: p.coral,
-                              foregroundColor: p.coralInk,
+                              foregroundColor: p.dangerInk,
                             )
                           : null,
                       onPressed: c.busy ? null : saveDecision,
@@ -814,12 +809,15 @@ class _ProtocolPageState extends State<ProtocolPage> {
   }
 
   Future<void> editMinutes(String key, String title, int value) async {
-    final next = await showDialog<int>(
+    final next = await showInputDialog<int>(
       context: context,
       builder: (_) => _ProtocolMinutesDialog(
         title: title,
         value: value,
         focus: key == 'focusMinutes',
+        archivesChain:
+            key == 'reservationMinutes' &&
+            (c.state.ctdp.auxCount > 0 || c.state.ctdp.rules('aux').isNotEmpty),
       ),
     );
     if (mounted && next != null && next != value)
@@ -835,6 +833,7 @@ class _ProtocolPageState extends State<ProtocolPage> {
           title: '更改专注链计时方式？',
           copy: '当前专注链与判例将归档，新链从 0 开始。已有时长、节点和预约链保留。',
           confirm: '归档并更改',
+          danger: true,
         ))
       return;
     if (mounted && !locked)
@@ -903,6 +902,7 @@ class _ProtocolPageState extends State<ProtocolPage> {
     builder: (context, _) {
       final data = c.state.ctdp, p = AppColors.of(context);
       return Scaffold(
+        resizeToAvoidBottomInset: false,
         appBar: AppBar(
           backgroundColor: p.background,
           surfaceTintColor: Colors.transparent,
@@ -926,6 +926,7 @@ class _ProtocolPageState extends State<ProtocolPage> {
           ),
         ),
         body: SafeArea(
+          maintainBottomViewPadding: true,
           top: false,
           child: ListView(
             key: ValueKey(
@@ -1063,10 +1064,8 @@ class _ProtocolPageState extends State<ProtocolPage> {
                     trailing: TextButton(
                       key: ValueKey('ctdp-restart-$kind'),
                       onPressed: locked ? null : () => restart(kind),
-                      child: Text(
-                        '另起新链',
-                        style: TextStyle(fontSize: 10, color: p.muted),
-                      ),
+                      style: TextButton.styleFrom(foregroundColor: p.dangerInk),
+                      child: const Text('另起新链', style: TextStyle(fontSize: 10)),
                     ),
                   ),
                   if (data.rules(kind).isEmpty)
@@ -1272,11 +1271,12 @@ class _ProtocolPageState extends State<ProtocolPage> {
 class _ProtocolMinutesDialog extends StatefulWidget {
   final String title;
   final int value;
-  final bool focus;
+  final bool focus, archivesChain;
   const _ProtocolMinutesDialog({
     required this.title,
     required this.value,
     required this.focus,
+    required this.archivesChain,
   });
   @override
   State<_ProtocolMinutesDialog> createState() => _ProtocolMinutesDialogState();
@@ -1300,17 +1300,19 @@ class _ProtocolMinutesDialogState extends State<_ProtocolMinutesDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
-            key: const ValueKey('ctdp-minutes-input'),
-            controller: input,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(3),
-            ],
-            decoration: const InputDecoration(suffixText: '分钟'),
-            onChanged: (_) => setState(() {}),
+          DialogAutofocus(
+            builder: (node) => TextField(
+              key: const ValueKey('ctdp-minutes-input'),
+              controller: input,
+              focusNode: node,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(3),
+              ],
+              decoration: const InputDecoration(suffixText: '分钟'),
+              onChanged: (_) => setState(() {}),
+            ),
           ),
           const SizedBox(height: 12),
           Text(
@@ -1330,6 +1332,7 @@ class _ProtocolMinutesDialogState extends State<_ProtocolMinutesDialog> {
           onSecondary: () => Navigator.pop(context),
           primaryKey: const ValueKey('ctdp-save-minutes'),
           primaryLabel: '保存约定',
+          danger: widget.archivesChain && n != widget.value,
           onPrimary: n != null && n >= 1 && n <= (widget.focus ? 720 : 60)
               ? () => Navigator.pop(context, n)
               : null,

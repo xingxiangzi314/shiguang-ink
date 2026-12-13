@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'haptics.dart';
 import 'motion.dart';
 
+export 'modal_input.dart';
+
 class RoundedPlayIcon extends StatelessWidget {
   const RoundedPlayIcon({
     super.key,
@@ -103,6 +105,11 @@ class AppColors extends ThemeExtension<AppColors> {
   Color get done => blend(0xff9ae458, 0xff9ade61);
   Color get coral => well;
   Color get coralInk => ink;
+
+  // Destructive actions use the same red on cards, wells and inverse selections.
+  static const _redOnLight = 0xffbc3434, _redOnDark = 0xffff8989;
+  Color get dangerInk => blend(_redOnLight, _redOnDark);
+  Color get dangerOnInk => blend(_redOnDark, _redOnLight);
 
   @override
   AppColors copyWith({bool? dark}) => dark == null ? this : AppColors(dark);
@@ -275,7 +282,7 @@ Widget settingsRow(
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: danger ? p.coralInk : p.ink,
+                      color: danger ? p.dangerInk : p.ink,
                     ),
                   ),
                   if (!compact) const SizedBox(height: 6),
@@ -586,22 +593,25 @@ class HoursMinutesText extends StatelessWidget {
 }
 
 class HeaderAction extends StatelessWidget {
-  final IconData icon;
+  final IconData? icon;
+  final CustomPainter? painter;
   final String label;
   final double? glyphSize;
   final VoidCallback? onTap;
   const HeaderAction({
     super.key,
-    required this.icon,
+    this.icon,
+    this.painter,
     required this.label,
     this.glyphSize,
     this.onTap,
-  });
+  }) : assert((icon == null) != (painter == null));
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
     final progress = _HeaderProgress.of(context);
     final diameter = (icon == Icons.add_rounded ? 34.0 : 38.0) - 4 * progress;
+    final size = (glyphSize ?? 24) * (1 - progress * .11);
     return IconButton(
       tooltip: label,
       onPressed: onTap,
@@ -610,11 +620,16 @@ class HeaderAction extends StatelessWidget {
         width: diameter,
         height: diameter,
         decoration: BoxDecoration(shape: BoxShape.circle, color: colors.card),
-        child: Icon(
-          icon,
-          size: (glyphSize ?? 24) * (1 - progress * .11),
-          color: colors.ink,
-        ),
+        alignment: Alignment.center,
+        child: painter != null
+            ? CustomPaint(size: Size.square(size), painter: painter)
+            : Icon(
+                icon,
+                size: size,
+                color: onTap == null
+                    ? colors.muted.withValues(alpha: .55)
+                    : colors.ink,
+              ),
       ),
     );
   }
@@ -739,7 +754,7 @@ class SoftButton extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (icon != null) ...[
-                Icon(icon, size: 18, color: danger ? p.coralInk : p.muted),
+                Icon(icon, size: 18, color: danger ? p.dangerInk : p.muted),
                 const SizedBox(width: 7),
               ],
               Flexible(
@@ -748,7 +763,7 @@ class SoftButton extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: danger ? p.coralInk : p.ink,
+                    color: danger ? p.dangerInk : p.ink,
                   ),
                 ),
               ),
@@ -764,6 +779,7 @@ class ChoiceBar<T> extends StatelessWidget {
   final double? verticalPadding;
   final List<T> values;
   final T selected;
+  final T? dangerValue;
   final String Function(T) label;
   final IconData Function(T)? icon;
   final ValueChanged<T>? onChanged;
@@ -775,6 +791,7 @@ class ChoiceBar<T> extends StatelessWidget {
     this.verticalPadding,
     required this.values,
     required this.selected,
+    this.dangerValue,
     required this.label,
     this.icon,
     this.onChanged,
@@ -824,8 +841,8 @@ class ChoiceBar<T> extends StatelessWidget {
                               color: selectionTint(
                                 position,
                                 index,
-                                p.muted,
-                                p.card,
+                                v == dangerValue ? p.dangerInk : p.muted,
+                                v == dangerValue ? p.dangerOnInk : p.card,
                               ),
                             ),
                             const SizedBox(width: 4),
@@ -839,8 +856,8 @@ class ChoiceBar<T> extends StatelessWidget {
                               color: selectionTint(
                                 position,
                                 index,
-                                p.muted,
-                                p.card,
+                                v == dangerValue ? p.dangerInk : p.muted,
+                                v == dangerValue ? p.dangerOnInk : p.card,
                               ),
                             ),
                           ),
@@ -904,12 +921,13 @@ class DialogActions extends StatelessWidget {
     this.primaryKey,
     this.secondaryKey,
     this.danger = false,
+    this.secondaryDanger = false,
   });
 
   final String primaryLabel, secondaryLabel;
   final VoidCallback? onPrimary, onSecondary;
   final Key? primaryKey, secondaryKey;
-  final bool danger;
+  final bool danger, secondaryDanger;
 
   @override
   Widget build(BuildContext context) {
@@ -924,7 +942,9 @@ class DialogActions extends StatelessWidget {
               key: secondaryKey,
               style: FilledButton.styleFrom(
                 backgroundColor: colors.well,
-                foregroundColor: colors.ink,
+                foregroundColor: secondaryDanger
+                    ? colors.dangerInk
+                    : colors.ink,
                 padding: padding,
               ),
               onPressed: onSecondary,
@@ -937,7 +957,7 @@ class DialogActions extends StatelessWidget {
               key: primaryKey,
               style: FilledButton.styleFrom(
                 backgroundColor: danger ? colors.coral : null,
-                foregroundColor: danger ? colors.coralInk : null,
+                foregroundColor: danger ? colors.dangerInk : null,
                 padding: padding,
               ),
               onPressed: onPrimary,
