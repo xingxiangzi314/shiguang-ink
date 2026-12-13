@@ -57,25 +57,7 @@ class _FocusRecordsSectionState extends State<FocusRecordsSection> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      SectionTitle(
-        '计时记录',
-        key: const ValueKey('focus-records-heading'),
-        spacing: 0,
-        trailing: HeaderAction(
-          key: const ValueKey('add-focus-record'),
-          icon: Icons.add_rounded,
-          label: '补记专注记录',
-          onTap: c.busy ? null : _addFocusRecord,
-        ),
-      ),
-      ..._sessions(context),
-    ],
-  );
-
-  List<Widget> _sessions(BuildContext context) {
+  Widget build(BuildContext context) {
     final range = widget.range;
     final records = c.statistics.records(range);
     final visible = records.take(recordLimit).toList(growable: false);
@@ -84,39 +66,71 @@ class _FocusRecordsSectionState extends State<FocusRecordsSection> {
       for (final record in visible) followUps.branch(record.id),
     ]);
     final p = AppColors.of(context);
-    return [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-        child: Text(
-          '${records.length} 条记录',
-          style: TextStyle(fontSize: 11, color: p.muted),
-        ),
-      ),
-      Surface(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
-        child: Column(
-          children: [
-            if (records.isEmpty) const EmptyHint('所选周期没有记录', '点击加号可补记。'),
-            for (final (i, record) in visible.indexed)
-              graph.row(
-                i,
-                p.taskBranch,
-                Column(
-                  children: [
-                    if (i > 0) Divider(height: 1, color: p.line),
-                    _record(context, record, range),
-                  ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 6, bottom: 5),
+          child: Row(
+            key: const ValueKey('focus-records-heading'),
+            children: [
+              const Text(
+                '计时记录',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  '${records.length} 条记录',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: p.muted),
                 ),
               ),
-            if (records.length > recordLimit)
-              TextButton(
-                onPressed: () => setState(() => recordLimit += 20),
-                child: const Text('查看更多记录'),
+              HeaderAction(
+                key: const ValueKey('add-focus-record'),
+                icon: Icons.add_rounded,
+                label: '补记专注记录',
+                onTap: c.busy ? null : _addFocusRecord,
               ),
-          ],
+            ],
+          ),
         ),
-      ),
-    ];
+        Surface(
+          key: const ValueKey('focus-records-card'),
+          radius: 20,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
+          child: Column(
+            children: [
+              if (records.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 19),
+                  child: Text(
+                    '所选周期没有记录，点击加号可补记',
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
+                ),
+              for (final (i, record) in visible.indexed)
+                graph.row(
+                  i,
+                  p.taskBranch,
+                  Column(
+                    children: [
+                      if (i > 0) Divider(height: 1, color: p.line),
+                      _record(context, record, range),
+                    ],
+                  ),
+                ),
+              if (records.length > recordLimit)
+                TextButton(
+                  onPressed: () => setState(() => recordLimit += 20),
+                  child: const Text('查看更多记录'),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
   Future<void> _addFocusRecord() async {
@@ -194,16 +208,18 @@ class _FocusRecordsSectionState extends State<FocusRecordsSection> {
                               crossAxisAlignment: CrossAxisAlignment.baseline,
                               textBaseline: TextBaseline.alphabetic,
                               children: [
-                                Flexible(
-                                  flex: 2,
-                                  child: Text(
-                                    record.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: metaStyle,
+                                if (record.goalTitle != record.title) ...[
+                                  Flexible(
+                                    flex: 2,
+                                    child: Text(
+                                      record.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: metaStyle,
+                                    ),
                                   ),
-                                ),
-                                Text(' · ', style: metaStyle),
+                                  Text(' · ', style: metaStyle),
+                                ],
                                 Flexible(
                                   flex: 5,
                                   child: Text(
