@@ -10,6 +10,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.accessibility.AccessibilityManager;
 import org.json.JSONObject;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -28,6 +31,31 @@ public final class FocusActivity extends MainActivity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private Boolean appliedAwake;
     private boolean barsConfigured;
+    private boolean immersive;
+    private AccessibilityManager accessibility;
+    private final AccessibilityManager.TouchExplorationStateChangeListener explorationListener =
+        enabled -> {
+            if (channel != null) channel.invokeMethod("touchExplorationChanged", enabled);
+        };
+
+    private boolean syncSystemBars() {
+        if (Build.VERSION.SDK_INT < 30) return false;
+        WindowInsetsController bars = getWindow().getInsetsController();
+        if (bars == null) return false;
+        if (immersive) {
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(WindowInsets.Type.systemBars());
+        } else {
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_DEFAULT);
+            bars.show(WindowInsets.Type.systemBars());
+        }
+        return true;
+    }
+
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && immersive) syncSystemBars();
+    }
 
     @Override public void onCreate(Bundle state) {
         repo = Repository.get(this);
@@ -40,8 +68,17 @@ public final class FocusActivity extends MainActivity {
         super.configureFlutterEngine(engine);
         if (repo == null) repo = Repository.get(this);
         channel = new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "com.shiguang.focus/native");
+        accessibility = getSystemService(AccessibilityManager.class);
+        accessibility.addTouchExplorationStateChangeListener(explorationListener);
         channel.setMethodCallHandler((call, result) -> {
             switch (call.method) {
+                case "touchExploration":
+                    result.success(accessibility.isTouchExplorationEnabled());
+                    break;
+                case "immersive":
+                    immersive = Boolean.TRUE.equals(call.arguments);
+                    result.success(syncSystemBars());
+                    break;
                 case "command": {
                     final String name = call.argument("name"), params = call.argument("params");
                     worker.execute(() -> {
@@ -165,7 +202,11 @@ public final class FocusActivity extends MainActivity {
         if (request == 70 && (grants.length == 0 || grants[0] != PackageManager.PERMISSION_GRANTED)) message("通知未开启，完成提醒可能无法显示。可在系统设置中开启。");
     }
     @Override protected void onResume() {super.onResume();applyAppearance();HeatmapWidget.requestUpdate(this);}
-    @Override public void onConfigurationChanged(Configuration config) {super.onConfigurationChanged(config);applyAppearance();HeatmapWidget.requestUpdate(this);}
-    @Override public void cleanUpFlutterEngine(FlutterEngine engine) {if (channel != null) {channel.setMethodCallHandler(null);channel = null;}super.cleanUpFlutterEngine(engine);}
+    @Override public void onConfigurationChanged(Configuration config) {super.onConfigurationChanged(config);applyAppearance();if (immersive) getWindow().getDecorView().post(this::syncSystemBars);HeatmapWidget.requestUpdate(this);}
+    @Override public void cleanUpFlutterEngine(FlutterEngine engine) {
+        if (accessibility != null) accessibility.removeTouchExplorationStateChangeListener(explorationListener);
+        if (channel != null) {channel.setMethodCallHandler(null);channel = null;}
+        super.cleanUpFlutterEngine(engine);
+    }
     @Override protected void onDestroy() {worker.shutdown();super.onDestroy();}
 }

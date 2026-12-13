@@ -683,9 +683,16 @@ class _FocusScreenState extends State<FocusScreen> {
           ),
           if (active != null && !widget.compact)
             IconButton(
-              tooltip: '退出沉浸模式',
-              onPressed: widget.onExit ?? () => Navigator.maybePop(context),
-              icon: const Icon(Icons.close_fullscreen_rounded, size: 19),
+              tooltip: running ? '进入沉浸模式' : '退出沉浸模式',
+              onPressed: running
+                  ? widget.onToggleControls
+                  : widget.onExit ?? () => Navigator.maybePop(context),
+              icon: Icon(
+                running
+                    ? Icons.open_in_full_rounded
+                    : Icons.close_fullscreen_rounded,
+                size: 19,
+              ),
             ),
           const SizedBox(width: 10),
           Expanded(
@@ -839,10 +846,15 @@ class _FocusScreenState extends State<FocusScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontFeatures: [FontFeature.tabularFigures()],
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
                   ),
                 ),
                 if (modeEditable) ...[
@@ -852,6 +864,21 @@ class _FocusScreenState extends State<FocusScreen> {
               ],
             ),
           ),
+        ],
+      );
+      final controls = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedSwitcher(duration: duration, child: buttons),
+          if (active != null && !widget.compact && !pending)
+            TextButton.icon(
+              onPressed: c.busy ? null : () => finishFocus(context, c),
+              style: TextButton.styleFrom(
+                foregroundColor: p.blend(0xffbc3434, 0xffff8989),
+              ),
+              icon: const Icon(Icons.stop_rounded, size: 18),
+              label: const Text('结束并保存'),
+            ),
         ],
       );
       return Material(
@@ -869,6 +896,55 @@ class _FocusScreenState extends State<FocusScreen> {
                     child: LayoutBuilder(
                       builder: (context, bounds) {
                         final height = bounds.maxHeight;
+                        if (bounds.maxWidth >= 400 && height < 350) {
+                          return Row(
+                            children: [
+                              Expanded(
+                                flex: 6,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      if (headline.isNotEmpty)
+                                        Text(
+                                          headline,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: p.muted,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      Expanded(
+                                        child: Center(
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: SizedBox(
+                                              width: bounds.maxWidth * .53,
+                                              child: dial,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                flex: 5,
+                                child: Center(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: controls,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        }
                         final dialTop = (height * (custom ? .18 : .325)).clamp(
                           78.0,
                           285.0,
@@ -928,33 +1004,9 @@ class _FocusScreenState extends State<FocusScreen> {
                                     const SizedBox(height: 28),
                                   ],
                                 ),
-                                Column(
-                                  children: [
-                                    AnimatedSwitcher(
-                                      duration: duration,
-                                      child: buttons,
-                                    ),
-                                    if (active != null &&
-                                        !widget.compact &&
-                                        !pending)
-                                      TextButton.icon(
-                                        onPressed: c.busy
-                                            ? null
-                                            : () => finishFocus(context, c),
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: p.blend(
-                                            0xffbc3434,
-                                            0xffff8989,
-                                          ),
-                                        ),
-                                        icon: const Icon(
-                                          Icons.stop_rounded,
-                                          size: 18,
-                                        ),
-                                        label: const Text('结束并保存'),
-                                      ),
-                                    SizedBox(height: bottom),
-                                  ],
+                                Padding(
+                                  padding: EdgeInsets.only(bottom: bottom),
+                                  child: controls,
                                 ),
                               ],
                             ),

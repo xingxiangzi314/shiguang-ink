@@ -172,48 +172,69 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
   Timer? _hideTimer;
   bool immersive = false;
   bool accessible = false;
-  bool get _canHide =>
+  bool get _canEnter =>
       page == 2 &&
       widget.controller.state.active?.running == true &&
-      widget.controller.state.ctdp.pending == null &&
-      !accessible;
-  void _systemBars(bool hide) {
-    unawaited(
-      SystemChrome.setEnabledSystemUIMode(
-        hide ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-      ),
+      widget.controller.state.ctdp.pending == null;
+  bool get _autoHide =>
+      _canEnter && !(widget.controller.touchExploration ?? accessible);
+
+  Future<void> _systemBars(bool hide) async {
+    if (widget.controller.gateway is AndroidGateway) {
+      try {
+        final applied = await AndroidGateway.channel.invokeMethod<bool>(
+          'immersive',
+          hide,
+        );
+        if (applied == true) return;
+      } on PlatformException {
+        // Fall back to SystemChrome when the window is not attached yet.
+      } on MissingPluginException {
+        // Older hosts have no native insets bridge.
+      }
+    }
+    if (hide && (!mounted || !immersive)) return;
+    await SystemChrome.setEnabledSystemUIMode(
+      hide ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
     );
+  }
+
+  void _enterDesk() {
+    if (!mounted || !_canEnter || immersive) return;
+    _hideTimer?.cancel();
+    _hideTimer = null;
+    setState(() => immersive = true);
+    unawaited(_systemBars(true));
   }
 
   void _scheduleHide() {
     _hideTimer?.cancel();
     _hideTimer = null;
-    if (!_canHide || immersive) return;
+    if (!_autoHide || immersive) return;
     _hideTimer = Timer(const Duration(seconds: 3), () {
       _hideTimer = null;
-      if (!mounted || !_canHide) return;
+      if (!mounted || !_autoHide) return;
       if (ModalRoute.of(context)?.isCurrent != true || widget.controller.busy) {
         _scheduleHide();
         return;
       }
-      setState(() => immersive = true);
-      _systemBars(true);
+      _enterDesk();
     });
   }
 
   void _reveal() {
     if (immersive) {
       setState(() => immersive = false);
-      _systemBars(false);
+      unawaited(_systemBars(false));
     }
     _scheduleHide();
   }
 
   void _syncImmersion() {
-    if (!_canHide) {
+    if (!_canEnter) {
       _hideTimer?.cancel();
       _hideTimer = null;
-      if (immersive) _systemBars(false);
+      if (immersive) unawaited(_systemBars(false));
       immersive = false;
     } else if (_hideTimer == null && !immersive) {
       _scheduleHide();
@@ -298,7 +319,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     _hideTimer?.cancel();
-    if (immersive) _systemBars(false);
+    if (immersive) unawaited(_systemBars(false));
     for (final scroll in scrolls) {
       scroll.dispose();
     }
@@ -344,7 +365,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
         active: page == 2,
         builder: () => FocusScreen(
           controller: c,
-          onToggleControls: _scheduleHide,
+          onToggleControls: _enterDesk,
           onExit: () => select(1),
         ),
       ),

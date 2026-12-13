@@ -1,11 +1,73 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiguang_focus/models.dart';
+import 'package:shiguang_focus/controller.dart';
+import 'package:shiguang_focus/main.dart';
 import 'package:shiguang_focus/tasks.dart';
 import 'focus_goal_test.dart' show launchGoals;
 import 'test_gateway.dart';
 
 void main() {
+  for (final exploring in [false, true]) {
+    testWidgets('横屏计时与系统栏同步，触摸探索 $exploring', (tester) async {
+      tester.view.physicalSize = const Size(853, 384);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 43);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPadding);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final g = TestGateway();
+      final calls = <bool>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(AndroidGateway.channel, (call) async {
+        switch (call.method) {
+          case 'touchExploration':
+            return exploring;
+          case 'immersive':
+            calls.add(call.arguments as bool);
+            return true;
+          case 'poll':
+            return g.poll();
+          case 'command':
+            return g.command(call.arguments['name'], {});
+          default:
+            return null;
+        }
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(AndroidGateway.channel, null),
+      );
+      await tester.pumpWidget(const ShiguangApp(initialPage: 2));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('开始专注'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('暂停专注').hitTestable(), findsOneWidget);
+      expect(find.text('结束并保存').hitTestable(), findsOneWidget);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      if (exploring) {
+        expect(calls, isEmpty);
+        await tester.tap(find.byTooltip('进入沉浸模式'));
+      }
+      await tester.pumpAndSettle();
+      expect(calls, [true]);
+      expect(find.byTooltip('待办').hitTestable(), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('desk-clock')));
+      await tester.pumpAndSettle();
+      expect(calls, [true, false]);
+      await tester.tap(find.byTooltip('暂停专注'));
+      await tester.pumpAndSettle();
+      expect(g.data['active']['running'], isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   test('旧备份和未知样式回退到雨云', () {
     expect(
       FocusSettings.fromJson({'goal': 120, 'theme': 'light'}).dial,

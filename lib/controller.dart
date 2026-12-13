@@ -39,6 +39,8 @@ class FocusController extends ChangeNotifier with WidgetsBindingObserver {
   FocusState state = const FocusState();
   bool loaded = false, busy = false;
   bool goalPromptOpen = false;
+  // Null when a platform cannot distinguish touch exploration from other services.
+  bool? touchExploration;
   String? statisticsDate;
   int statisticsRequest = 0;
 
@@ -95,6 +97,10 @@ class FocusController extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     if (gateway is AndroidGateway) {
       AndroidGateway.channel.setMethodCallHandler((call) async {
+        if (call.method == 'touchExplorationChanged' && !_disposed) {
+          touchExploration = call.arguments as bool;
+          notifyListeners();
+        }
         if (call.method == 'refresh') await reload();
         if (call.method == 'message') message(call.arguments.toString());
         if (call.method == 'widgetLaunch') {
@@ -102,6 +108,15 @@ class FocusController extends ChangeNotifier with WidgetsBindingObserver {
           await _takeWidgetDate();
         }
       });
+      try {
+        touchExploration = await AndroidGateway.channel.invokeMethod<bool>(
+          'touchExploration',
+        );
+      } on PlatformException {
+        touchExploration = null;
+      } on MissingPluginException {
+        touchExploration = null;
+      }
       await _takeWidgetDate();
     }
     await reload();
