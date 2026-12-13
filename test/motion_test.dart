@@ -62,6 +62,43 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final dark in [false, true]) {
+    testWidgets('专注背景与页面同步渐变，快速反向切换不跳色 dark=$dark', (tester) async {
+      final c = await mount(tester);
+      if (dark) {
+        await c.command('setting', {'key': 'theme', 'value': 'dark'});
+        await tester.pumpAndSettle();
+      }
+      Color backdrop() => tester
+          .widget<ColoredBox>(find.byKey(const ValueKey('home-backdrop')))
+          .color;
+      final base = dark ? const Color(0xff101010) : const Color(0xfff2f2f2);
+      final focus = dark ? const Color(0xff202020) : Colors.white;
+      expect(backdrop(), base);
+      await tester.tap(find.byTooltip('专注'));
+      await tester.pump();
+      expect(backdrop(), base);
+      await tester.pump(const Duration(milliseconds: 60));
+      final mid = backdrop();
+      expect(mid, Color.lerp(base, focus, opacity(tester, FocusScreen)));
+      expect(mid.r, inExclusiveRange(base.r, focus.r));
+      await tester.tap(find.byTooltip('待办'));
+      await tester.pump();
+      expect(backdrop(), mid);
+      await tester.pumpAndSettle();
+      expect(backdrop(), base);
+      await tester.tap(find.byTooltip('专注'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 280));
+      expect(backdrop(), focus);
+      await tester.tap(navigation);
+      await tester.pump();
+      expect(backdrop(), focus);
+      await tester.pumpAndSettle();
+      expect(backdrop(), base);
+    });
+  }
+
   testWidgets('系统在切换中关闭动画时立即完成，新切换也立即完成', (tester) async {
     await mount(tester);
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);

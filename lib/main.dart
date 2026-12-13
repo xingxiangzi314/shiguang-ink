@@ -206,7 +206,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
   bool reduced = false;
   late final AnimationController animation = AnimationController(
     vsync: this,
-    duration: focusSelectionTime,
+    duration: const Duration(milliseconds: 280),
     value: 1,
   );
 
@@ -217,23 +217,28 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
     if (reduced && animation.isAnimating) animation.value = 1;
   }
 
+  double get _pageProgress => Curves.easeOutCubic.transform(animation.value);
+  double _weight(int index, double progress) {
+    final target = index == page ? 1.0 : 0.0;
+    final start = startingWeights?[index] ?? target;
+    return start + (target - start) * progress;
+  }
+
+  double get _focusWeight => _weight(2, _pageProgress);
+
   List<double> get weights {
-    final progress = focusEaseOut.transform(animation.value);
-    return List.generate(_homeDestinations.length, (i) {
-      final target = i == page ? 1.0 : 0.0;
-      final start = startingWeights?[i] ?? target;
-      return start + (target - start) * progress;
-    });
+    final progress = _pageProgress;
+    return List.generate(_homeDestinations.length, (i) => _weight(i, progress));
   }
 
   void _showPage(int next) {
     if (next == page) return;
     startingWeights = weights;
-    final remaining = 1 - focusEaseOut.transform(animation.value);
+    final remaining = 1 - _pageProgress;
     for (var i = 0; i < offsets.length; i++) {
       offsets[i] *= remaining;
     }
-    if (startingWeights![next] == 0) offsets[next] = next > page ? 12 : -12;
+    if (startingWeights![next] == 0) offsets[next] = next > page ? 6 : -6;
     page = next;
     controlsVisible = false;
     if (reduced || !widget.controller.loaded) {
@@ -335,11 +340,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
                             : frame[i] / (covered += frame[i]),
                         alwaysIncludeSemantics: i == page,
                         child: Transform.translate(
-                          offset: Offset(
-                            offsets[i] *
-                                (1 - focusEaseOut.transform(animation.value)),
-                            0,
-                          ),
+                          offset: Offset(offsets[i] * (1 - _pageProgress), 0),
                           child: PrimaryScrollController(
                             controller: scrolls[i],
                             child: pages[i],
@@ -380,51 +381,60 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
               ? Brightness.light
               : Brightness.dark,
         ),
-        child: Scaffold(
-          backgroundColor: page == 2 ? p.card : p.background,
-          extendBody: false,
-          body: SafeArea(
-            bottom: false,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 680),
-                child: c.loaded ? _pages(c) : _loading(c),
+        // Match the safe areas and dock surround to the composited page color.
+        child: AnimatedBuilder(
+          animation: animation,
+          builder: (_, child) => ColoredBox(
+            key: const ValueKey('home-backdrop'),
+            color: Color.lerp(p.background, p.card, _focusWeight)!,
+            child: child,
+          ),
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            extendBody: false,
+            body: SafeArea(
+              bottom: false,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 680),
+                  child: c.loaded ? _pages(c) : _loading(c),
+                ),
               ),
             ),
-          ),
-          bottomNavigationBar: c.loaded
-              ? TweenAnimationBuilder<double>(
-                  tween: Tween(end: immersive ? 0 : 1),
-                  duration: reduced ? Duration.zero : focusSelectionTime,
-                  curve: focusEaseOut,
-                  builder: (_, value, child) => value == 0
-                      ? const SizedBox.shrink()
-                      : ClipRect(
-                          child: Align(
-                            alignment: Alignment.topCenter,
-                            heightFactor: value,
-                            child: IgnorePointer(
-                              ignoring: immersive,
-                              child: Opacity(opacity: value, child: child),
+            bottomNavigationBar: c.loaded
+                ? TweenAnimationBuilder<double>(
+                    tween: Tween(end: immersive ? 0 : 1),
+                    duration: reduced ? Duration.zero : focusSelectionTime,
+                    curve: focusEaseOut,
+                    builder: (_, value, child) => value == 0
+                        ? const SizedBox.shrink()
+                        : ClipRect(
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              heightFactor: value,
+                              child: IgnorePointer(
+                                ignoring: immersive,
+                                child: Opacity(opacity: value, child: child),
+                              ),
                             ),
                           ),
-                        ),
-                  child: SafeArea(
-                    top: false,
-                    minimum: const EdgeInsets.fromLTRB(18, 10, 18, 10),
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Center(
-                        heightFactor: 1,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 644),
-                          child: _navigation(p),
+                    child: SafeArea(
+                      top: false,
+                      minimum: const EdgeInsets.fromLTRB(18, 10, 18, 10),
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Center(
+                          heightFactor: 1,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 644),
+                            child: _navigation(p),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                )
-              : null,
+                  )
+                : null,
+          ),
         ),
       ),
     );
@@ -450,54 +460,62 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
             ),
           ),
   );
-  Widget _navigation(AppColors p) => Container(
-    key: const ValueKey('focus-bottom-navigation'),
-    padding: const EdgeInsets.all(4),
-    // Keep the dock's element tree stable when entering the white timer page.
-    foregroundDecoration: BoxDecoration(
-      border: Border.all(color: page == 2 ? p.line : Colors.transparent),
-      borderRadius: BorderRadius.circular(40),
-    ),
-    decoration: BoxDecoration(
-      color: p.card,
-      borderRadius: BorderRadius.circular(40),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: p.dark ? .14 : .025),
-          blurRadius: 20,
-          offset: const Offset(0, 6),
+  Widget _navigation(AppColors p) => AnimatedBuilder(
+    animation: animation,
+    builder: (_, child) => DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        border: Border.all(
+          color: p.line.withValues(alpha: p.line.a * _focusWeight),
         ),
-      ],
+        borderRadius: BorderRadius.circular(40),
+      ),
+      child: child,
     ),
-    child: Row(
-      children: [
-        for (final (i, destination) in _homeDestinations.indexed)
-          Expanded(
-            child: DockIcon(
-              label: destination.label,
-              outline: destination.outline,
-              filled: destination.filled,
-              selected: page == i,
-              onTap: () => select(i),
-              progress: i == 2 && widget.controller.state.active != null
-                  ? widget.controller.state.focusProgress
-                  : null,
-              onLongPress: i != 2
-                  ? null
-                  : () {
-                      final c = widget.controller;
-                      if (c.state.selected == null &&
-                          c.state.active == null &&
-                          c.state.ctdp.pending == null) {
-                        select(1);
-                        c.message('请先添加或恢复待办');
-                        return;
-                      }
-                      toggleFocus(context, c);
-                    },
-            ),
+    child: Container(
+      key: const ValueKey('focus-bottom-navigation'),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(40),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: p.dark ? .14 : .025),
+            blurRadius: 20,
+            offset: const Offset(0, 6),
           ),
-      ],
+        ],
+      ),
+      child: Row(
+        children: [
+          for (final (i, destination) in _homeDestinations.indexed)
+            Expanded(
+              child: DockIcon(
+                label: destination.label,
+                outline: destination.outline,
+                filled: destination.filled,
+                selected: page == i,
+                onTap: () => select(i),
+                progress: i == 2 && widget.controller.state.active != null
+                    ? widget.controller.state.focusProgress
+                    : null,
+                onLongPress: i != 2
+                    ? null
+                    : () {
+                        final c = widget.controller;
+                        if (c.state.selected == null &&
+                            c.state.active == null &&
+                            c.state.ctdp.pending == null) {
+                          select(1);
+                          c.message('请先添加或恢复待办');
+                          return;
+                        }
+                        toggleFocus(context, c);
+                      },
+              ),
+            ),
+        ],
+      ),
     ),
   );
 }
