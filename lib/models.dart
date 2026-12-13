@@ -235,6 +235,9 @@ class FocusState {
       : countingDown
       ? (ctdp.enabled ? ctdp.focusMinutes : selected?.minutes ?? 25) * 60000
       : 0;
+  double get focusProgress => countingDown
+      ? progress
+      : (elapsedMs / (settings.goal * 60000)).clamp(0.0, 1.0);
   double get progress => active != null && countingDown
       ? (elapsedMs / active!.targetMs).clamp(0, 1)
       : 0;

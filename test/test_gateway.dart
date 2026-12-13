@@ -100,6 +100,23 @@ class TestGateway implements FocusGateway {
       }
       records[index] = record;
     }
+    if (name == 'sortTasks') {
+      final tasks = data['tasks'] as List;
+      data['tasks'] = [
+        for (final id in params['ids'] as List)
+          tasks.firstWhere((t) => t['id'] == id),
+        ...tasks.where((t) => t['done'] == true),
+      ];
+    }
+    if (name == 'doneTask') {
+      final task = (data['tasks'] as List).firstWhere(
+        (t) => t['id'] == params['id'],
+      );
+      task['done'] = task['done'] != true;
+    }
+    if (name == 'deleteTask') {
+      (data['tasks'] as List).removeWhere((t) => t['id'] == params['id']);
+    }
     if (name == 'setting')
       (data['settings'] as Json)[params['key']] = params['value'];
     if (name == 'start') {

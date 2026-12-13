@@ -10,7 +10,7 @@ import 'statistics.dart';
 import 'focus_goal_dialog.dart';
 import 'ui.dart';
 
-Future<void> _toggleFocus(
+Future<void> toggleFocus(
   BuildContext context,
   FocusController controller, {
   FocusTask? task,
@@ -92,6 +92,24 @@ Future<void> finishFocus(
   }
 }
 
+Future<bool> _deleteTask(
+  BuildContext context,
+  FocusController c,
+  FocusTask task,
+) async {
+  final confirmed = await confirmAction(
+    context,
+    title: '删除这个任务？',
+    copy: '已有专注记录会保留在统计中。任务删除后不能撤销。',
+    confirm: '删除任务',
+    danger: true,
+  );
+  if (!context.mounted || !confirmed) return false;
+  final ok = await c.command('deleteTask', {'id': task.id});
+  if (ok) c.message('任务已删除，历史记录已保留');
+  return ok;
+}
+
 class TodoPage extends StatefulWidget {
   final FocusController controller;
   final VoidCallback onClock;
@@ -101,7 +119,7 @@ class TodoPage extends StatefulWidget {
 }
 
 class _TodoPageState extends State<TodoPage> {
-  bool showDone = true;
+  bool showDone = false;
   FocusController get c => widget.controller;
   void _openEditor([FocusTask? task]) {
     if (c.busy) return;
@@ -118,10 +136,8 @@ class _TodoPageState extends State<TodoPage> {
   Widget build(BuildContext context) {
     final s = c.state, p = AppColors.of(context), now = beijingNow();
     final stats = c.statistics;
-    final tasks = s.tasks.where((t) => showDone || !t.done).toList();
-    final done = s.tasks.where((t) => t.done).length;
-    final goalMs = s.settings.goal * 60000;
-    final remainingMs = goalMs - stats.today;
+    final tasks = s.tasks.where((t) => !t.done).toList();
+    final done = s.tasks.where((t) => t.done).toList();
     return PageLayout(
       storageKey: const PageStorageKey('todo-scroll'),
       header: PageHeader(
@@ -141,133 +157,157 @@ class _TodoPageState extends State<TodoPage> {
         ),
         if (s.ctdp.enabled) ...[
           const SizedBox(height: 12),
-          CtdpCard(controller: c, onStart: () => _toggleFocus(context, c)),
+          CtdpCard(controller: c, onStart: () => toggleFocus(context, c)),
         ],
-        const SizedBox(height: 14),
-        Surface(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-          child: Row(
-            children: [
-              SizedBox.square(
-                dimension: 56,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    CircularProgressIndicator(
-                      value: (stats.today / goalMs).clamp(0, 1),
-                      strokeWidth: 6,
-                      strokeCap: StrokeCap.round,
-                      backgroundColor: p.well,
-                      color: remainingMs <= 0 ? p.done : p.ink,
-                    ),
-                    Center(
-                      child: Text(
-                        '${(100 * stats.today / goalMs).floor().clamp(0, 100)}%',
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 18),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Expanded(
-                          child: Text(
-                            '今日专注',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '连续 ${stats.streak} 天',
-                          style: TextStyle(color: p.muted, fontSize: 11),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: HoursMinutesText(
-                            milliseconds: stats.today,
-                            numberSize: 22,
-                            unitSize: 11,
-                            alignment: Alignment.centerLeft,
-                          ),
-                        ),
-                        Text(
-                          '目标 ${goalHoursText(s.settings.goal)} 小时',
-                          style: TextStyle(fontSize: 11, color: p.muted),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 20),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: SectionTitle(
             '待办',
             fontSize: 17,
             spacing: 10,
-            trailing: done > 0
-                ? GestureDetector(
-                    onTap: () => setState(() => showDone = !showDone),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          showDone ? '收起已完成' : '已完成 $done',
-                          style: TextStyle(fontSize: 12, color: p.muted),
-                        ),
-                        const SizedBox(width: 3),
-                        Icon(
-                          showDone
-                              ? Icons.keyboard_arrow_up_rounded
-                              : Icons.keyboard_arrow_down_rounded,
-                          size: 18,
-                          color: p.muted,
-                        ),
-                      ],
-                    ),
-                  )
-                : Text(
-                    '${s.tasks.where((t) => !t.done).length} 个任务',
-                    style: TextStyle(fontSize: 12, color: p.muted),
-                  ),
+            trailing: Text(
+              '${tasks.length} 个任务',
+              style: TextStyle(fontSize: 12, color: p.muted),
+            ),
           ),
         ),
-        if (tasks.isEmpty && done == 0)
+        if (tasks.isEmpty)
           Surface(
             child: s.tasks.isEmpty
                 ? const EmptyHint('暂无待办', '点击右上角 ＋ 添加学习任务')
-                : const EmptyHint('待办已全部完成', ''),
+                : const Text('待办已全部完成', textAlign: TextAlign.center),
           ),
-        for (final task in tasks)
-          Padding(
-            key: ValueKey(task.id),
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _taskRow(context, task, stats.durationForTask(task.id)),
+      ],
+      slivers: [
+        SliverReorderableList(
+          itemCount: tasks.length,
+          onReorderStart: (_) => c.feedback(),
+          onReorderItem: (from, to) {
+            if (from == to || c.busy) return;
+            final ids = tasks.map((t) => t.id).toList();
+            ids.insert(to, ids.removeAt(from));
+            c.command('sortTasks', {'ids': ids});
+          },
+          proxyDecorator: (child, index, animation) => Material(
+            color: Colors.transparent,
+            child: ScaleTransition(
+              scale: Tween(begin: 1.0, end: 1.025).animate(animation),
+              child: child,
+            ),
           ),
+          itemBuilder: (_, index) => _entry(
+            tasks[index],
+            stats,
+            index: index,
+            draggable: tasks.length > 1,
+          ),
+        ),
+        if (done.isNotEmpty) ...[
+          SliverToBoxAdapter(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () {
+                c.feedback();
+                setState(() => showDone = !showDone);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 14,
+                ),
+                child: Row(
+                  children: [
+                    Text(
+                      '已完成 ${done.length}',
+                      style: TextStyle(
+                        color: p.muted,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    Icon(
+                      showDone
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      color: p.muted,
+                      size: 20,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (showDone)
+            SliverList.builder(
+              itemCount: done.length,
+              itemBuilder: (_, index) => _entry(done[index], stats),
+            ),
+        ],
       ],
     );
   }
 
-  Widget _taskRow(BuildContext context, FocusTask task, int total) {
+  Widget _entry(
+    FocusTask task,
+    FocusStatistics stats, {
+    int? index,
+    bool draggable = false,
+  }) {
+    final locked =
+        c.state.active?.taskId == task.id ||
+        c.state.ctdp.reservation?['taskId'] == task.id;
+    Widget action(bool deleting) => Container(
+      alignment: deleting ? Alignment.centerRight : Alignment.centerLeft,
+      padding: const EdgeInsets.symmetric(horizontal: 22),
+      decoration: BoxDecoration(
+        color: deleting ? const Color(0xffcf4646) : const Color(0xff388956),
+        borderRadius: BorderRadius.circular(21),
+      ),
+      child: Icon(
+        deleting ? Icons.delete_outline_rounded : Icons.check_rounded,
+        color: Colors.white,
+      ),
+    );
+    return Padding(
+      key: ValueKey(task.id),
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Dismissible(
+        key: ValueKey('swipe-${task.id}'),
+        direction: locked
+            ? DismissDirection.none
+            : task.done
+            ? DismissDirection.endToStart
+            : DismissDirection.horizontal,
+        background: action(false),
+        secondaryBackground: action(true),
+        confirmDismiss: (direction) async {
+          if (c.busy) return false;
+          if (direction == DismissDirection.startToEnd) {
+            await c.command('doneTask', {'id': task.id});
+          } else {
+            await _deleteTask(context, c, task);
+          }
+          // The controller owns removal and the completed section.
+          return false;
+        },
+        child: _taskRow(
+          context,
+          task,
+          stats.durationForTask(task.id),
+          draggable ? index : null,
+        ),
+      ),
+    );
+  }
+
+  Widget _taskRow(
+    BuildContext context,
+    FocusTask task,
+    int total,
+    int? dragIndex,
+  ) {
     final s = c.state, p = AppColors.of(context);
     final active = s.active?.taskId == task.id;
     final running = active && s.active!.running;
@@ -277,9 +317,24 @@ class _TodoPageState extends State<TodoPage> {
     final locked = active || s.ctdp.reservation?['taskId'] == task.id;
     return Surface(
       radius: 21,
-      padding: const EdgeInsets.fromLTRB(18, 10, 7, 10),
+      padding: EdgeInsets.fromLTRB(dragIndex == null ? 18 : 4, 9, 6, 9),
       child: Row(
         children: [
+          if (dragIndex != null)
+            ReorderableDelayedDragStartListener(
+              index: dragIndex,
+              enabled: !c.busy,
+              child: SizedBox(
+                width: 36,
+                height: 48,
+                child: Icon(
+                  Icons.drag_indicator_rounded,
+                  size: 18,
+                  color: p.muted.withValues(alpha: .55),
+                  semanticLabel: '长按拖动${task.title}',
+                ),
+              ),
+            ),
           Expanded(
             child: InkWell(
               borderRadius: BorderRadius.circular(8),
@@ -331,7 +386,7 @@ class _TodoPageState extends State<TodoPage> {
                   : '开始${task.title}',
               onPressed: c.busy
                   ? null
-                  : () => _toggleFocus(context, c, task: task),
+                  : () => toggleFocus(context, c, task: task),
               icon: RoundedPlayIcon(
                 progress: running ? 1 : 0,
                 color: p.ink,
@@ -387,6 +442,8 @@ class ClockCard extends StatelessWidget {
         : s.ctdp.enabled
         ? s.ctdp.focusMinutes
         : s.selected?.minutes ?? 25;
+    final stats = controller.statistics;
+    final ratio = (stats.today / (s.settings.goal * 60000)).clamp(0.0, 1.0);
     final status = s.ctdp.pending != null
         ? '待判定'
         : s.ctdp.reservation != null
@@ -398,7 +455,7 @@ class ClockCard extends StatelessWidget {
         : '已暂停';
     final task = a?.title ?? s.selected?.title ?? '选择学习任务';
     return Surface(
-      padding: const EdgeInsets.fromLTRB(20, 10, 14, 16),
+      padding: const EdgeInsets.fromLTRB(20, 4, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -459,10 +516,10 @@ class ClockCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(0, 14, 6, 18),
+            padding: const EdgeInsets.fromLTRB(0, 2, 4, 8),
             child: Row(
               children: [
-                Expanded(child: ClockDigits(state: s, size: 65)),
+                Expanded(child: ClockDigits(state: s, size: 44)),
                 const SizedBox(width: 10),
                 FocusToggleButton(
                   running: a?.running == true,
@@ -473,8 +530,8 @@ class ClockCard extends StatelessWidget {
                       : '继续专注',
                   onTap: controller.busy || s.selected == null && a == null
                       ? null
-                      : () => _toggleFocus(context, controller),
-                  size: 58,
+                      : () => toggleFocus(context, controller),
+                  size: 50,
                 ),
               ],
             ),
@@ -482,28 +539,9 @@ class ClockCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      s.countingDown ? '$minutes 分钟倒计时' : '正计时',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w500,
-                        color: p.muted,
-                        fontSize: 12,
-                      ),
-                    ),
-                    if (s.countingDown && a != null) ...[
-                      const SizedBox(height: 8),
-                      LinearProgressIndicator(
-                        value: s.progress,
-                        minHeight: 6,
-                        borderRadius: BorderRadius.circular(4),
-                        color: p.ink,
-                        backgroundColor: p.well,
-                      ),
-                    ],
-                  ],
+                child: Text(
+                  '${s.countingDown ? "$minutes 分钟倒计时" : "正计时"}  ·  连续 ${stats.streak} 天',
+                  style: TextStyle(color: p.muted, fontSize: 12),
                 ),
               ),
               if (a != null) ...[
@@ -524,6 +562,37 @@ class ClockCard extends StatelessWidget {
                 ),
               ],
             ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Text(
+                '今日专注',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: HoursMinutesText(
+                  milliseconds: stats.today,
+                  numberSize: 16,
+                  unitSize: 11,
+                  alignment: Alignment.centerLeft,
+                ),
+              ),
+              Text(
+                '目标 ${goalHoursText(s.settings.goal)} 小时',
+                style: TextStyle(fontSize: 11, color: p.muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            value: ratio,
+            minHeight: 5,
+            borderRadius: BorderRadius.circular(5),
+            backgroundColor: p.well,
+            color: ratio >= 1 ? p.done : p.ink,
+            semanticsLabel: '今日目标进度',
           ),
         ],
       ),
@@ -640,9 +709,7 @@ class _FocusScreenState extends State<FocusScreen> {
       final title = active?.title ?? selected?.title ?? '选择学习任务';
       final goal = active?.goal ?? '';
       final canEdit = active == null && !pending && !c.busy;
-      final progress = s.countingDown
-          ? s.progress
-          : (s.elapsedMs / (s.settings.goal * 60000)).clamp(0.0, 1.0);
+      final progress = s.focusProgress;
       final duration = MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 220);
@@ -726,7 +793,7 @@ class _FocusScreenState extends State<FocusScreen> {
                 if (selected == null && active == null && !pending) {
                   choose();
                 } else {
-                  _toggleFocus(context, c);
+                  toggleFocus(context, c);
                 }
               },
       );
@@ -1158,19 +1225,8 @@ class _TaskEditorState extends State<TaskEditor> {
 
   Future<void> _delete() async {
     FocusScope.of(context).unfocus();
-    final confirmed = await confirmAction(
-      context,
-      title: '删除这个任务？',
-      copy: '已有专注记录会保留在统计中。任务删除后不能撤销。',
-      confirm: '删除任务',
-      danger: true,
-    );
-    if (!mounted || !confirmed) return;
-    final c = widget.controller;
-    if (await c.command('deleteTask', {'id': widget.task!.id})) {
-      if (mounted) Navigator.pop(context);
-      c.message('任务已删除，历史记录已保留');
-    }
+    if (await _deleteTask(context, widget.controller, widget.task!) && mounted)
+      Navigator.pop(context);
   }
 
   @override

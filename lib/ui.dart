@@ -304,6 +304,7 @@ Widget settingsRow(
 class PageLayout extends StatefulWidget {
   final Widget header;
   final Widget? controls;
+  final List<Widget> slivers;
   final List<Widget> children;
   final PageStorageKey<String> storageKey;
   final ScrollController? controller;
@@ -314,6 +315,7 @@ class PageLayout extends StatefulWidget {
     required this.children,
     required this.storageKey,
     this.controls,
+    this.slivers = const [],
     this.controller,
   });
 
@@ -377,20 +379,46 @@ class _PageLayoutState extends State<PageLayout> {
         Expanded(
           child: NotificationListener<Notification>(
             onNotification: _onScroll,
-            child: SingleChildScrollView(
-              key: widget.storageKey,
-              controller: widget.controller,
-              padding: EdgeInsets.fromLTRB(
-                20,
-                0,
-                20,
-                20 + MediaQuery.paddingOf(context).bottom,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: widget.children,
-              ),
-            ),
+            child: widget.slivers.isNotEmpty
+                ? CustomScrollView(
+                    key: widget.storageKey,
+                    controller: widget.controller,
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        sliver: SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: widget.children,
+                          ),
+                        ),
+                      ),
+                      for (final sliver in widget.slivers)
+                        SliverPadding(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          sliver: sliver,
+                        ),
+                      SliverToBoxAdapter(
+                        child: SizedBox(
+                          height: 20 + MediaQuery.paddingOf(context).bottom,
+                        ),
+                      ),
+                    ],
+                  )
+                : SingleChildScrollView(
+                    key: widget.storageKey,
+                    controller: widget.controller,
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      0,
+                      20,
+                      20 + MediaQuery.paddingOf(context).bottom,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: widget.children,
+                    ),
+                  ),
           ),
         ),
       ],

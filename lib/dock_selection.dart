@@ -11,12 +11,16 @@ class DockIcon extends StatefulWidget {
     required this.filled,
     required this.selected,
     required this.onTap,
+    this.onLongPress,
+    this.progress,
   });
 
   final String label;
   final IconData outline, filled;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final double? progress;
 
   @override
   State<DockIcon> createState() => _DockIconState();
@@ -86,12 +90,16 @@ class _DockIconState extends State<DockIcon>
       selected: widget.selected,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onLongPress: widget.onLongPress,
         onTap: () {
           if (widget.selected) animate(.55);
           widget.onTap();
         },
         child: Tooltip(
           message: widget.label,
+          triggerMode: widget.onLongPress == null
+              ? TooltipTriggerMode.longPress
+              : TooltipTriggerMode.manual,
           child: SizedBox(
             height: 50,
             child: Center(
@@ -106,17 +114,32 @@ class _DockIconState extends State<DockIcon>
                       scale: 1 + .15 * bounce,
                       child: Stack(
                         key: ValueKey('dock-icon-${widget.label}'),
+                        alignment: Alignment.center,
                         children: [
+                          if (widget.progress case final progress?)
+                            SizedBox.square(
+                              dimension: 32,
+                              child: CircularProgressIndicator(
+                                key: const ValueKey('dock-focus-progress'),
+                                semanticsLabel: '专注进度',
+                                value: progress,
+                                strokeWidth: 2.3,
+                                strokeCap: StrokeCap.round,
+                                backgroundColor: colors.line,
+                                color: colors.ink,
+                              ),
+                            ),
+
                           if (weight < 1)
                             Icon(
                               widget.outline,
-                              size: 26,
+                              size: widget.progress == null ? 26 : 23,
                               color: idle.withValues(alpha: 1 - weight),
                             ),
                           if (weight > 0)
                             Icon(
                               widget.filled,
-                              size: 26,
+                              size: widget.progress == null ? 26 : 23,
                               color: colors.ink.withValues(alpha: weight),
                             ),
                         ],

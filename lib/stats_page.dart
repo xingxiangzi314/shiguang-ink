@@ -41,7 +41,9 @@ class _StatsPageState extends State<StatsPage> {
       anchor = beijingParseDate(widget.requestedDate!)!;
       period = FocusPeriod.day;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && scroll.hasClients) scroll.jumpTo(0);
+        if (!mounted) return;
+        final list = PrimaryScrollController.maybeOf(context) ?? scroll;
+        if (list.hasClients) list.jumpTo(0);
       });
     }
   }
@@ -68,7 +70,7 @@ class _StatsPageState extends State<StatsPage> {
     final total = stats.inRange(range);
     return PageLayout(
       storageKey: const PageStorageKey('stats-scroll'),
-      controller: scroll,
+      controller: PrimaryScrollController.maybeOf(context) ?? scroll,
       header: PageHeader(
         title: '统计数据',
         action: HeaderAction(

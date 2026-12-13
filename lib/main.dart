@@ -197,7 +197,12 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
     _readStatisticsRequest();
   }
 
+  final scrolls = List.generate(
+    _homeDestinations.length,
+    (_) => ScrollController(),
+  );
   List<double>? startingWeights;
+  final offsets = List<double>.filled(_homeDestinations.length, 0);
   bool reduced = false;
   late final AnimationController animation = AnimationController(
     vsync: this,
@@ -224,6 +229,11 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
   void _showPage(int next) {
     if (next == page) return;
     startingWeights = weights;
+    final remaining = 1 - focusEaseOut.transform(animation.value);
+    for (var i = 0; i < offsets.length; i++) {
+      offsets[i] *= remaining;
+    }
+    if (startingWeights![next] == 0) offsets[next] = next > page ? 12 : -12;
     page = next;
     controlsVisible = false;
     if (reduced || !widget.controller.loaded) {
@@ -235,12 +245,29 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    for (final scroll in scrolls) {
+      scroll.dispose();
+    }
     animation.dispose();
     super.dispose();
   }
 
   void select(int next) {
-    if (next == page) return;
+    if (next == page) {
+      final scroll = scrolls[page];
+      if (scroll.hasClients) {
+        if (reduced) {
+          scroll.jumpTo(0);
+        } else {
+          scroll.animateTo(
+            0,
+            duration: const Duration(milliseconds: 260),
+            curve: focusEaseOut,
+          );
+        }
+      }
+      return;
+    }
     widget.controller.feedback();
     setState(() => _showPage(next));
   }
@@ -307,7 +334,17 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
                             ? 0
                             : frame[i] / (covered += frame[i]),
                         alwaysIncludeSemantics: i == page,
-                        child: pages[i],
+                        child: Transform.translate(
+                          offset: Offset(
+                            offsets[i] *
+                                (1 - focusEaseOut.transform(animation.value)),
+                            0,
+                          ),
+                          child: PrimaryScrollController(
+                            controller: scrolls[i],
+                            child: pages[i],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -442,6 +479,22 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
               filled: destination.filled,
               selected: page == i,
               onTap: () => select(i),
+              progress: i == 2 && widget.controller.state.active != null
+                  ? widget.controller.state.focusProgress
+                  : null,
+              onLongPress: i != 2
+                  ? null
+                  : () {
+                      final c = widget.controller;
+                      if (c.state.selected == null &&
+                          c.state.active == null &&
+                          c.state.ctdp.pending == null) {
+                        select(1);
+                        c.message('请先添加或恢复待办');
+                        return;
+                      }
+                      toggleFocus(context, c);
+                    },
             ),
           ),
       ],

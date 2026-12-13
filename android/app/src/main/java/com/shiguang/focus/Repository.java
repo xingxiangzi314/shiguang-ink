@@ -332,6 +332,24 @@ public final class Repository {
                     state.put("plans", plans);
                     break;
                 }
+                case "sortTasks": {
+                    JSONArray ids = p.getJSONArray("ids");
+                    JSONArray sorted = new JSONArray();
+                    HashSet<String> seen = new HashSet<>();
+                    for (int i = 0; i < ids.length(); i++) {
+                        String taskId = ids.getString(i);
+                        JSONObject task = findTask(taskId);
+                        require(task != null && !task.optBoolean("done") && seen.add(taskId), "待办列表已变更");
+                        sorted.put(task);
+                    }
+                    for (int i = 0; i < tasks().length(); i++) {
+                        JSONObject task = tasks().getJSONObject(i);
+                        if (task.optBoolean("done")) sorted.put(task);
+                    }
+                    require(sorted.length() == tasks().length(), "待办列表已变更");
+                    state.put("tasks", sorted);
+                    break;
+                }
                 case "select": {
                     ensureIdle(); Ctdp.validateStart(state, id);
                     JSONObject task = findTask(id);
