@@ -4,9 +4,12 @@ param(
     [string]$JavaHome = $env:JAVA_HOME,
     [string]$BuildTools = '35.0.0',
     [string]$VersionName = '',
-    [string]$ReleaseDirectory = (Join-Path (Split-Path $PSScriptRoot -Parent) '版本')
+    [switch]$Rebuild,
+    [string]$ReleaseDirectory = (Join-Path $PSScriptRoot '..\..\outputs\版本')
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'tool/release-history.ps1')
+$archive = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\backups\release-history\ink.git'))
 if (-not $FlutterRoot) { throw '请通过 -FlutterRoot 指定 Flutter SDK 目录。' }
 if (-not $SdkRoot) { throw '请通过 -SdkRoot 指定 Android SDK 目录。' }
 if (-not $JavaHome) { throw '请通过 -JavaHome 指定 JDK 17 或以上目录。' }
@@ -30,6 +33,12 @@ if ($VersionName -notmatch '^\d+\.\d+(?:\.\d+)?(?:-[a-z]\d+)?$') { throw 'Versio
 $versionDirectory = Join-Path ([IO.Path]::GetFullPath($ReleaseDirectory)) $VersionName
 $apkName = "拾光极简-$VersionName-build$buildNumber.apk"
 $apk = Join-Path $versionDirectory $apkName
+$tag = "release/$VersionName-build$buildNumber"
+$manifest = "$apk.json"
+if (Test-Path -LiteralPath $manifest) { throw "已有构建记录：$manifest" }
+if (!$Rebuild -and !(Test-Path -LiteralPath $archive)) {
+    Invoke-ReleaseGit init --quiet --bare $archive
+}
 if ((Test-Path -LiteralPath $apk) -or (Test-Path -LiteralPath "$apk.idsig")) {
     throw "此构建已存在：$apk。请为新的发布递增构建号。"
 }
@@ -44,6 +53,10 @@ $staging = $null
 $stagedApk = $null
 try {
     Run-Checked $flutter @('pub','get','--offline')
+    if (!$Rebuild) {
+        $environmentInfo = Get-ReleaseEnvironment $FlutterRoot $JavaHome $BuildTools $key
+        $commit = Start-ReleaseSnapshot $archive $tag
+    }
     Run-Checked $flutter @('build','apk','--release','--target-platform','android-arm,android-arm64','--no-pub',"--build-name=$VersionName","--build-number=$buildNumber")
     $built = Join-Path $PSScriptRoot 'build\app\outputs\flutter-apk\app-release.apk'
     # Android's native tools on Windows can reject Chinese archive paths.
@@ -56,6 +69,9 @@ try {
     Run-Checked $zipalign @('-c','-P','16','4',$stagedApk)
     if (-not (Test-Path -LiteralPath "$stagedApk.idsig" -PathType Leaf)) { throw '未生成对应的 idsig。' }
     New-Item -ItemType Directory -Force -Path $versionDirectory | Out-Null
+    if (!$Rebuild) {
+        Save-ReleaseSnapshot $archive $tag $commit $environmentInfo $stagedApk $manifest
+    }
     Move-Item -LiteralPath "$stagedApk.idsig" -Destination "$apk.idsig"
     try {
         Move-Item -LiteralPath $stagedApk -Destination $apk
