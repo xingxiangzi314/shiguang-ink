@@ -112,8 +112,7 @@ Future<bool> _deleteTask(
 
 class TodoPage extends StatefulWidget {
   final FocusController controller;
-  final VoidCallback onClock;
-  const TodoPage({super.key, required this.controller, required this.onClock});
+  const TodoPage({super.key, required this.controller});
   @override
   State<TodoPage> createState() => _TodoPageState();
 }
@@ -136,6 +135,8 @@ class _TodoPageState extends State<TodoPage> {
   Widget build(BuildContext context) {
     final s = c.state, p = AppColors.of(context), now = beijingNow();
     final stats = c.statistics;
+    final goalMs = s.settings.goal * 60000;
+    final ratio = (stats.today / goalMs).clamp(0.0, 1.0);
     final tasks = s.tasks.where((t) => !t.done).toList();
     final done = s.tasks.where((t) => t.done).toList();
     return PageLayout(
@@ -150,10 +151,80 @@ class _TodoPageState extends State<TodoPage> {
         ),
       ),
       children: [
-        ClockCard(
-          controller: c,
-          onEditor: _openEditor,
-          onClock: widget.onClock,
+        Surface(
+          key: const ValueKey('today-focus'),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+          child: Row(
+            children: [
+              SizedBox.square(
+                dimension: 56,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CircularProgressIndicator(
+                      value: ratio,
+                      semanticsLabel: '今日目标进度',
+                      strokeWidth: 6,
+                      strokeCap: StrokeCap.round,
+                      backgroundColor: p.well,
+                      color: ratio >= 1 ? p.done : p.ink,
+                    ),
+                    Center(
+                      child: Text(
+                        '${(100 * stats.today ~/ goalMs).clamp(0, 100)}%',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            '今日专注',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '连续 ${stats.streak} 天',
+                          style: TextStyle(color: p.muted, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: HoursMinutesText(
+                            milliseconds: stats.today,
+                            numberSize: 22,
+                            unitSize: 11,
+                            alignment: Alignment.centerLeft,
+                          ),
+                        ),
+                        Text(
+                          '目标 ${goalHoursText(s.settings.goal)} 小时',
+                          style: TextStyle(fontSize: 11, color: p.muted),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
         if (s.ctdp.enabled) ...[
           const SizedBox(height: 12),
@@ -417,182 +488,6 @@ class _TodoPageState extends State<TodoPage> {
                     size: 24,
                     color: locked ? p.line : p.blend(0xffc7c7c7, 0xff666666),
                   ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class ClockCard extends StatelessWidget {
-  final VoidCallback onClock;
-  final FocusController controller;
-  final void Function([FocusTask?]) onEditor;
-  const ClockCard({
-    required this.onClock,
-    super.key,
-    required this.controller,
-    required this.onEditor,
-  });
-  @override
-  Widget build(BuildContext context) {
-    final s = controller.state, p = AppColors.of(context), a = s.active;
-    final minutes = a != null
-        ? a.targetMs ~/ 60000
-        : s.ctdp.enabled
-        ? s.ctdp.focusMinutes
-        : s.selected?.minutes ?? 25;
-    final stats = controller.statistics;
-    final ratio = (stats.today / (s.settings.goal * 60000)).clamp(0.0, 1.0);
-    final status = s.ctdp.pending != null
-        ? '待判定'
-        : s.ctdp.reservation != null
-        ? '预约中'
-        : a == null
-        ? ''
-        : a.running
-        ? '专注中'
-        : '已暂停';
-    final task = a?.title ?? s.selected?.title ?? '选择学习任务';
-    return Surface(
-      padding: const EdgeInsets.fromLTRB(20, 4, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Builder(
-                  builder: (anchor) => InkWell(
-                    onTap: a == null
-                        ? () => selectTask(anchor, controller, onEditor)
-                        : null,
-                    child: Row(
-                      children: [
-                        Icon(Icons.folder_outlined, size: 20, color: p.ink),
-                        const SizedBox(width: 7),
-                        Flexible(
-                          child: Text(
-                            task,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 16,
-                            ),
-                          ),
-                        ),
-                        if (a == null)
-                          Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            color: p.muted,
-                            size: 18,
-                          ),
-                        if (status.isNotEmpty) ...[
-                          const SizedBox(width: 10),
-                          Text(
-                            status,
-                            style: TextStyle(color: p.muted, fontSize: 12),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: '沉浸时钟',
-                onPressed: onClock,
-                icon: Icon(Icons.open_in_full_rounded, size: 18, color: p.ink),
-              ),
-            ],
-          ),
-          if (a != null && a.goal.isNotEmpty)
-            Text(
-              a.goal,
-              key: const ValueKey('clock-active-goal'),
-              style: TextStyle(color: p.muted, fontSize: 13),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(0, 2, 4, 8),
-            child: Row(
-              children: [
-                Expanded(child: ClockDigits(state: s, size: 44)),
-                const SizedBox(width: 10),
-                FocusToggleButton(
-                  running: a?.running == true,
-                  label: a == null
-                      ? '开始专注'
-                      : a.running
-                      ? '暂停专注'
-                      : '继续专注',
-                  onTap: controller.busy || s.selected == null && a == null
-                      ? null
-                      : () => toggleFocus(context, controller),
-                  size: 50,
-                ),
-              ],
-            ),
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '${s.countingDown ? "$minutes 分钟倒计时" : "正计时"}  ·  连续 ${stats.streak} 天',
-                  style: TextStyle(color: p.muted, fontSize: 12),
-                ),
-              ),
-              if (a != null) ...[
-                const SizedBox(width: 18),
-                TextButton.icon(
-                  onPressed: controller.busy
-                      ? null
-                      : () => finishFocus(context, controller),
-                  style: TextButton.styleFrom(
-                    backgroundColor: p.well,
-                    foregroundColor: p.ink,
-                  ),
-                  icon: const Icon(Icons.stop_rounded, size: 16),
-                  label: const Text(
-                    '结束并保存',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              const Text(
-                '今日专注',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: HoursMinutesText(
-                  milliseconds: stats.today,
-                  numberSize: 16,
-                  unitSize: 11,
-                  alignment: Alignment.centerLeft,
-                ),
-              ),
-              Text(
-                '目标 ${goalHoursText(s.settings.goal)} 小时',
-                style: TextStyle(fontSize: 11, color: p.muted),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          LinearProgressIndicator(
-            value: ratio,
-            minHeight: 5,
-            borderRadius: BorderRadius.circular(5),
-            backgroundColor: p.well,
-            color: ratio >= 1 ? p.done : p.ink,
-            semanticsLabel: '今日目标进度',
           ),
         ],
       ),

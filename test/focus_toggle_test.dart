@@ -202,7 +202,7 @@ void main() {
     expect(calls, 1);
   });
 
-  testWidgets('时钟卡片与沉浸页同步，失败不误显示运行，外部结束恢复圆形', (tester) async {
+  testWidgets('专注页与沉浸页同步，失败不误显示运行，外部结束恢复圆形', (tester) async {
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -211,7 +211,7 @@ void main() {
     final controller = FocusController(gateway);
     addTearDown(controller.dispose);
     await tester.pumpWidget(
-      ShiguangApp(controller: controller, startPolling: false),
+      ShiguangApp(controller: controller, startPolling: false, initialPage: 2),
     );
     await tester.pumpAndSettle();
     gateway.fail = true;

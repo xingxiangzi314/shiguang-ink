@@ -377,7 +377,7 @@ void main() {
       await launch(tester, TestGateway(), size: size);
       expect(find.byType(TodoPage), findsOneWidget);
       expect(
-        tester.getSize(find.byType(ClockCard)).height,
+        tester.getSize(find.byKey(const ValueKey('today-focus'))).height,
         lessThanOrEqualTo(size.height * .32),
       );
       expect(find.byType(SelectableText), findsNothing);

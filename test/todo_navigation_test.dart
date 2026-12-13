@@ -5,6 +5,17 @@ import 'app_test.dart' show launch;
 import 'test_gateway.dart';
 
 void main() {
+  testWidgets('待办独立显示今日目标进度，计时中也不重复显示时钟', (tester) async {
+    await launch(tester, TestGateway());
+    expect(find.text('今日专注'), findsOneWidget);
+    expect(find.text('0%'), findsOneWidget);
+    expect(find.byType(ClockDigits), findsNothing);
+    await tester.tap(find.byTooltip('开始数学'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('暂停数学'), findsOneWidget);
+    expect(find.byType(ClockDigits), findsNothing);
+    expect(find.text('今日专注'), findsOneWidget);
+  });
   testWidgets('右滑完成、展开恢复，左滑删除需确认', (tester) async {
     final g = TestGateway();
     await launch(tester, g);
@@ -52,10 +63,16 @@ void main() {
       const Offset(0, -420),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(ClockCard).hitTestable(), findsNothing);
+    expect(
+      find.byKey(const ValueKey('today-focus')).hitTestable(),
+      findsNothing,
+    );
     await tester.tap(find.byTooltip('待办'));
     await tester.pumpAndSettle();
-    expect(find.byType(ClockCard).hitTestable(), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('today-focus')).hitTestable(),
+      findsOneWidget,
+    );
   });
   testWidgets('长按专注启停并保留进度环', (tester) async {
     final c = await launch(tester, TestGateway());

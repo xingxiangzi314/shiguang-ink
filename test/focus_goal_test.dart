@@ -35,10 +35,10 @@ Finder get goalInput => find.byKey(const ValueKey('focus-goal-input'));
 Finder get goalConfirm => find.byKey(const ValueKey('confirm-focus-goal'));
 
 void main() {
-  testWidgets('本轮目标在计时与暂停时都出现在时钟卡', (tester) async {
-    final c = await launchGoals(tester, TestGateway());
+  testWidgets('本轮目标在计时与暂停时都出现在专注页', (tester) async {
+    final c = await launchGoals(tester, TestGateway(), page: 2);
     const goal = '整理第三章错题并完成两道变式题';
-    final title = find.byKey(const ValueKey('clock-active-goal'));
+    final title = find.text(goal);
     expect(title, findsNothing);
     expect(await c.command('start', {'goal': goal}), isTrue);
     await tester.pumpAndSettle();
@@ -55,7 +55,7 @@ void main() {
     final c = await launchGoals(tester, TestGateway());
     await c.command('start', {'goal': '梳理第三章的全部笔记并完成本周错题复盘和拓展训练'});
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('沉浸时钟'));
+    await tester.tap(find.byTooltip('专注'));
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(520, 340);
     tester.platformDispatcher.textScaleFactorTestValue = 1.5;
@@ -76,7 +76,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final entry in ['clock', 'task', 'immersive']) {
+  for (final entry in ['dock', 'task', 'immersive']) {
     testWidgets('Ordinary $entry starts directly or prompts when enabled', (
       tester,
     ) async {
@@ -84,15 +84,18 @@ void main() {
       final c = await launchGoals(tester, g);
       expect(find.text('学习待办'), findsNothing);
       if (entry == 'immersive') {
-        await tester.tap(find.byTooltip('沉浸时钟'));
+        await tester.tap(find.byTooltip('专注'));
         await tester.pumpAndSettle();
       }
       Future<void> open() async {
-        await tester.tap(
-          entry == 'task'
-              ? find.byTooltip('开始数学')
-              : find.byTooltip('开始专注').first,
-        );
+        if (entry == 'dock') {
+          await tester.longPress(find.byTooltip('专注'));
+        } else
+          await tester.tap(
+            entry == 'task'
+                ? find.byTooltip('开始数学')
+                : find.byTooltip('开始专注').first,
+          );
         await tester.pumpAndSettle();
       }
 
@@ -128,9 +131,14 @@ void main() {
 
       await c.command('pause');
       await tester.pumpAndSettle();
-      await tester.tap(
-        entry == 'task' ? find.byTooltip('继续数学') : find.byTooltip('继续专注').first,
-      );
+      if (entry == 'dock') {
+        await tester.longPress(find.byTooltip('专注'));
+      } else
+        await tester.tap(
+          entry == 'task'
+              ? find.byTooltip('继续数学')
+              : find.byTooltip('继续专注').first,
+        );
       await tester.pumpAndSettle();
       expect(find.byType(FocusGoalDialog), findsNothing);
       expect(c.state.active!.goal, '完成第三章的 10 道练习题');
@@ -151,7 +159,7 @@ void main() {
 
   testWidgets('CTDP still requires a commitment goal', (tester) async {
     final gateway = CtdpTestGateway('idle');
-    await launchGoals(tester, gateway);
+    await launchGoals(tester, gateway, page: 2);
     await tester.tap(find.byTooltip('开始专注').first);
     await tester.pumpAndSettle();
     expect(find.text('本轮专注承诺'), findsOneWidget);
@@ -167,7 +175,7 @@ void main() {
   ) async {
     final g = TestGateway();
     (g.data['settings'] as Json)['promptFocusGoal'] = true;
-    final c = await launchGoals(tester, g);
+    final c = await launchGoals(tester, g, page: 2);
     final onTap = tester
         .widget<FocusToggleButton>(find.byType(FocusToggleButton).first)
         .onTap!;
@@ -186,7 +194,7 @@ void main() {
     final g = TestGateway();
     (g.data['settings'] as Json)['theme'] = 'dark';
     (g.data['settings'] as Json)['promptFocusGoal'] = true;
-    final c = await launchGoals(tester, g, size: const Size(320, 640));
+    final c = await launchGoals(tester, g, page: 2, size: const Size(320, 640));
     tester.view.viewInsets = const FakeViewPadding(bottom: 260);
     addTearDown(tester.view.resetViewInsets);
     await tester.tap(find.byTooltip('开始专注').first);

@@ -284,7 +284,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
       ),
       _RetainedPage(
         active: page == 1,
-        builder: () => TodoPage(controller: c, onClock: () => select(2)),
+        builder: () => TodoPage(controller: c),
       ),
       _RetainedPage(
         active: page == 2,
