@@ -51,7 +51,7 @@ void main() {
     expect(title, findsNothing);
   });
 
-  testWidgets('矮屏大字号下结束操作和全屏入口直接可见', (tester) async {
+  testWidgets('矮屏大字号下结束操作直接可见', (tester) async {
     final c = await launchGoals(tester, TestGateway());
     await c.command('start', {'goal': '梳理第三章的全部笔记并完成本周错题复盘和拓展训练'});
     await tester.pumpAndSettle();
@@ -65,15 +65,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    final exit = find.byTooltip('进入沉浸模式');
     final stop = find.descendant(
       of: find.byType(FocusScreen),
       matching: find.text('结束并保存'),
     );
-    final exitRect = tester.getRect(exit);
-    expect(exit.hitTestable(), findsOneWidget);
     expect(stop.hitTestable(), findsOneWidget);
-    expect(tester.getRect(exit), exitRect);
     expect(tester.takeException(), isNull);
   });
 

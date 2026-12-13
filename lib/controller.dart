@@ -92,11 +92,20 @@ class FocusController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   FocusController(this.gateway);
-  Future<void> initialize({bool polling = true}) async {
+  Future<void> initialize({
+    bool polling = true,
+    Future<bool> Function(int tasks, int records)? confirmRestore,
+  }) async {
     _pollingEnabled = polling;
     WidgetsBinding.instance.addObserver(this);
     if (gateway is AndroidGateway) {
       AndroidGateway.channel.setMethodCallHandler((call) async {
+        if (call.method == 'confirmRestore') {
+          final counts = call.arguments as List<dynamic>;
+          return !_disposed &&
+              confirmRestore != null &&
+              await confirmRestore(counts[0] as int, counts[1] as int);
+        }
         if (call.method == 'touchExplorationChanged' && !_disposed) {
           touchExploration = call.arguments as bool;
           notifyListeners();

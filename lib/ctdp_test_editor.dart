@@ -243,21 +243,11 @@ class CtdpTestEditDialogState extends State<CtdpTestEditDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: saving ? null : () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const ValueKey('test-edit-save'),
-          onPressed: saving ? null : save,
-          child: Text(
-            '保存',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Colors.white,
-            ),
-          ),
+        DialogActions(
+          onSecondary: saving ? null : () => Navigator.pop(context),
+          primaryKey: const ValueKey('test-edit-save'),
+          primaryLabel: '保存',
+          onPrimary: saving ? null : save,
         ),
       ],
     );

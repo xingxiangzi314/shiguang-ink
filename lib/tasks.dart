@@ -564,13 +564,12 @@ class _RainMarker extends CustomPainter {
 class FocusScreen extends StatefulWidget {
   final FocusController controller;
   final bool compact;
-  final VoidCallback? onToggleControls, onExit;
+  final VoidCallback? onToggleControls;
   const FocusScreen({
     super.key,
     required this.controller,
     this.compact = false,
     this.onToggleControls,
-    this.onExit,
   });
   @override
   State<FocusScreen> createState() => _FocusScreenState();
@@ -681,19 +680,6 @@ class _FocusScreenState extends State<FocusScreen> {
                 ),
             ],
           ),
-          if (active != null && !widget.compact)
-            IconButton(
-              tooltip: running ? '进入沉浸模式' : '退出沉浸模式',
-              onPressed: running
-                  ? widget.onToggleControls
-                  : widget.onExit ?? () => Navigator.maybePop(context),
-              icon: Icon(
-                running
-                    ? Icons.open_in_full_rounded
-                    : Icons.close_fullscreen_rounded,
-                size: 19,
-              ),
-            ),
           const SizedBox(width: 10),
           Expanded(
             child: Align(

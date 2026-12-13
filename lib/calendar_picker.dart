@@ -75,14 +75,38 @@ class _FocusCalendarState extends State<_FocusCalendar> {
   }
 
   Future<void> _enterDate() async {
-    final date = await showDatePicker(
+    final form = GlobalKey<FormState>();
+    final date = await showDialog<DateTime>(
       context: context,
-      initialDate: selected,
-      firstDate: first,
-      lastDate: last,
-      currentDate: today,
-      initialEntryMode: DatePickerEntryMode.inputOnly,
-      helpText: '输入日期',
+      builder: (ctx) {
+        void submit() {
+          final state = form.currentState;
+          if (state != null && state.validate()) state.save();
+        }
+
+        return AlertDialog(
+          scrollable: true,
+          title: const Text('输入日期'),
+          content: Form(
+            key: form,
+            child: InputDatePickerFormField(
+              initialDate: selected,
+              firstDate: first,
+              lastDate: last,
+              autofocus: true,
+              onDateSubmitted: (_) => submit(),
+              onDateSaved: (date) => Navigator.pop(ctx, date),
+            ),
+          ),
+          actions: [
+            DialogActions(
+              primaryLabel: '确定',
+              onPrimary: submit,
+              onSecondary: () => Navigator.pop(ctx),
+            ),
+          ],
+        );
+      },
     );
     if (date != null && mounted) _jumpToDate(date);
   }
@@ -157,25 +181,17 @@ class _FocusCalendarState extends State<_FocusCalendar> {
               ),
             ),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                TextButton(
-                  onPressed: _available(today)
-                      ? () => _jumpToDate(today)
-                      : null,
-                  child: const Text('今天'),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('取消'),
-                ),
-                const SizedBox(width: 4),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, selected),
-                  child: const Text('确定'),
-                ),
-              ],
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _available(today) ? () => _jumpToDate(today) : null,
+                child: const Text('今天'),
+              ),
+            ),
+            DialogActions(
+              primaryLabel: '确定',
+              onPrimary: () => Navigator.pop(context, selected),
+              onSecondary: () => Navigator.pop(context),
             ),
           ],
         ),

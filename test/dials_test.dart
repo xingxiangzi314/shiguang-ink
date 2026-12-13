@@ -48,12 +48,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('暂停专注').hitTestable(), findsOneWidget);
       expect(find.text('结束并保存').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('进入沉浸模式'), findsNothing);
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(seconds: 1));
       }
       if (exploring) {
         expect(calls, isEmpty);
-        await tester.tap(find.byTooltip('进入沉浸模式'));
+        await tester.tapAt(
+          tester.getTopLeft(find.byType(FocusScreen)) + const Offset(8, 180),
+        );
       }
       await tester.pumpAndSettle();
       expect(calls, [true]);
@@ -64,6 +67,7 @@ void main() {
       await tester.tap(find.byTooltip('暂停专注'));
       await tester.pumpAndSettle();
       expect(g.data['active']['running'], isFalse);
+      expect(find.byTooltip('退出沉浸模式'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   }

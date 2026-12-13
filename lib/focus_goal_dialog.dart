@@ -121,32 +121,12 @@ class _FocusGoalDialogState extends State<FocusGoalDialog> {
         ),
       ),
       actions: [
-        Row(
-          children: [
-            Expanded(
-              child: TextButton(
-                key: const ValueKey('cancel-focus-goal'),
-                onPressed: () => Navigator.pop(context),
-                child: const Text('取消'),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              flex: 2,
-              child: FilledButton(
-                key: const ValueKey('confirm-focus-goal'),
-                onPressed: canStart ? submit : null,
-                child: Text(
-                  widget.protocol == null ? '开始计时' : '确认并开始',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: canStart ? Colors.white : p.muted,
-                  ),
-                ),
-              ),
-            ),
-          ],
+        DialogActions(
+          secondaryKey: const ValueKey('cancel-focus-goal'),
+          onSecondary: () => Navigator.pop(context),
+          primaryKey: const ValueKey('confirm-focus-goal'),
+          primaryLabel: widget.protocol == null ? '开始计时' : '确认并开始',
+          onPrimary: canStart ? submit : null,
         ),
       ],
     );

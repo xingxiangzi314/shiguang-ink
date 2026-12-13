@@ -181,35 +181,20 @@ class CtdpCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextButton(
-                    key: const ValueKey('ctdp-cancel-reservation'),
-                    onPressed: controller.busy
-                        ? null
-                        : () async {
-                            if (await controller.command(
-                                  'ctdpCancelReservation',
-                                ) &&
-                                context.mounted)
-                              await showProtocolReview(context, controller);
-                          },
-                    child: Text(
-                      '取消预约',
-                      style: TextStyle(fontSize: 12, color: p.muted),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: FilledButton(
-                    key: const ValueKey('ctdp-start-reserved'),
-                    onPressed: controller.busy ? null : onStart,
-                    child: protocolButtonText(context, '现在开始'),
-                  ),
-                ),
-              ],
+            DialogActions(
+              secondaryKey: const ValueKey('ctdp-cancel-reservation'),
+              secondaryLabel: '取消预约',
+              onSecondary: controller.busy
+                  ? null
+                  : () async {
+                      if (await controller.command('ctdpCancelReservation') &&
+                          context.mounted) {
+                        await showProtocolReview(context, controller);
+                      }
+                    },
+              primaryKey: const ValueKey('ctdp-start-reserved'),
+              primaryLabel: '现在开始',
+              onPrimary: controller.busy ? null : onStart,
             ),
           ] else if (state.active != null)
             Text(
@@ -416,26 +401,12 @@ class _ProtocolReviewSheetState extends State<ProtocolReviewSheet> {
         main ? 'main' : 'aux',
         pending['action'] as String?,
       );
-      final saveDecision = FilledButton(
-        key: const ValueKey('ctdp-save-decision'),
-        style: FilledButton.styleFrom(
-          backgroundColor: breaking ? p.coral : null,
-          minimumSize: canWithdraw ? const Size(0, 48) : null,
-          padding: canWithdraw
-              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 12)
-              : null,
-        ),
-        onPressed: c.busy ? null : () => submit(false),
-        child: protocolButtonText(
-          context,
-          breaking
-              ? '归档并结束本链'
-              : selected.isEmpty
-              ? '保存判例并允许'
-              : '按此判例允许',
-          color: breaking ? p.coralInk : null,
-        ),
-      );
+      final decisionLabel = breaking
+          ? '归档并结束本链'
+          : selected.isEmpty
+          ? '保存判例并允许'
+          : '按此判例允许';
+      void saveDecision() => submit(false);
       return PopScope<void>(
         canPop: !canWithdraw || allowClose,
         onPopInvokedWithResult: (didPop, result) {
@@ -769,38 +740,27 @@ class _ProtocolReviewSheetState extends State<ProtocolReviewSheet> {
                     ),
                   const SizedBox(height: 18),
                   if (canWithdraw)
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            child: FilledButton.tonal(
-                              key: const ValueKey('ctdp-withdraw'),
-                              onPressed: c.busy || withdrawing
-                                  ? null
-                                  : withdraw,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: p.blueSoft,
-                                minimumSize: const Size(0, 48),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 12,
-                                ),
-                              ),
-                              child: protocolButtonText(
-                                context,
-                                '继续计时',
-                                color: p.blue,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(child: saveDecision),
-                        ],
-                      ),
+                    DialogActions(
+                      secondaryKey: const ValueKey('ctdp-withdraw'),
+                      secondaryLabel: '继续计时',
+                      onSecondary: c.busy || withdrawing ? null : withdraw,
+                      primaryKey: const ValueKey('ctdp-save-decision'),
+                      primaryLabel: decisionLabel,
+                      onPrimary: c.busy ? null : saveDecision,
+                      danger: breaking,
                     )
                   else
-                    saveDecision,
+                    FilledButton(
+                      key: const ValueKey('ctdp-save-decision'),
+                      style: breaking
+                          ? FilledButton.styleFrom(
+                              backgroundColor: p.coral,
+                              foregroundColor: p.coralInk,
+                            )
+                          : null,
+                      onPressed: c.busy ? null : saveDecision,
+                      child: Text(decisionLabel, textAlign: TextAlign.center),
+                    ),
                 ],
               ],
             ),
@@ -1424,16 +1384,13 @@ class _ProtocolMinutesDialogState extends State<_ProtocolMinutesDialog> {
         ],
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          key: const ValueKey('ctdp-save-minutes'),
-          onPressed: n != null && n >= 1 && n <= widget.max
+        DialogActions(
+          onSecondary: () => Navigator.pop(context),
+          primaryKey: const ValueKey('ctdp-save-minutes'),
+          primaryLabel: '保存约定',
+          onPrimary: n != null && n >= 1 && n <= widget.max
               ? () => Navigator.pop(context, n)
               : null,
-          child: const Text('保存约定'),
         ),
       ],
     );

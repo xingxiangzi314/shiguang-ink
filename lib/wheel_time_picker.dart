@@ -44,9 +44,6 @@ class _WheelTimePickerDialogState extends State<WheelTimePickerDialog> {
   @override
   Widget build(BuildContext context) {
     final p = AppColors.of(context);
-    final labelStyle = Theme.of(
-      context,
-    ).textTheme.bodyMedium!.copyWith(fontSize: 14, fontWeight: FontWeight.w500);
     return Dialog(
       backgroundColor: p.card,
       surfaceTintColor: Colors.transparent,
@@ -141,44 +138,18 @@ class _WheelTimePickerDialogState extends State<WheelTimePickerDialog> {
               const SizedBox(height: 12),
               Text('24 小时制', style: TextStyle(fontSize: 12, color: p.muted)),
               const SizedBox(height: 24),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton(
-                      key: const ValueKey('cancel-wheel-time'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: p.well,
-                        foregroundColor: p.muted,
-                        minimumSize: const Size(48, 48),
-                      ),
-                      onPressed: () => Navigator.pop(context),
-                      child: Text(
-                        '取消',
-                        style: labelStyle.copyWith(color: p.muted),
-                      ),
-                    ),
+              DialogActions(
+                secondaryKey: const ValueKey('cancel-wheel-time'),
+                onSecondary: () => Navigator.pop(context),
+                primaryKey: const ValueKey('confirm-wheel-time'),
+                primaryLabel: '确定',
+                onPrimary: () => Navigator.pop(
+                  context,
+                  TimeOfDay(
+                    hour: hours.selectedItem % 24,
+                    minute: minutes.selectedItem % 60,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      key: const ValueKey('confirm-wheel-time'),
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(48, 48),
-                      ),
-                      onPressed: () => Navigator.pop(
-                        context,
-                        TimeOfDay(
-                          hour: hours.selectedItem % 24,
-                          minute: minutes.selectedItem % 60,
-                        ),
-                      ),
-                      child: Text(
-                        '确定',
-                        style: labelStyle.copyWith(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ],
           ),

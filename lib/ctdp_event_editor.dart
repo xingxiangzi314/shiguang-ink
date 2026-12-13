@@ -212,17 +212,11 @@ class _TimelineEventEditorState extends State<_TimelineEventEditor> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: saving ? null : () => Navigator.pop(context),
-          child: Text('取消', style: buttonText.copyWith(color: p.muted)),
-        ),
-        FilledButton(
-          key: const ValueKey('timeline-edit-save'),
-          onPressed: saving ? null : save,
-          child: Text(
-            saving ? '保存中…' : '保存修改',
-            style: buttonText.copyWith(color: Colors.white),
-          ),
+        DialogActions(
+          onSecondary: saving ? null : () => Navigator.pop(context),
+          primaryKey: const ValueKey('timeline-edit-save'),
+          primaryLabel: saving ? '保存中…' : '保存修改',
+          onPrimary: saving ? null : save,
         ),
       ],
     );

@@ -1,7 +1,6 @@
 package com.shiguang.focus;
 
 import android.Manifest;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -16,6 +15,7 @@ import android.view.accessibility.AccessibilityManager;
 import org.json.JSONObject;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import io.flutter.embedding.engine.FlutterEngine;
@@ -183,19 +183,49 @@ public final class FocusActivity extends MainActivity {
                 while ((n = in.read(chunk)) != -1) {if (out.size()+n > 20*1024*1024) throw new IllegalArgumentException("备份文件不能超过 20 MB");out.write(chunk,0,n);}
                 String text = out.toString("UTF-8");if (text.startsWith("\uFEFF")) text = text.substring(1);
                 JSONObject validated = Repository.validatedBackup(new JSONObject(text));
-                runOnUiThread(() -> new AlertDialog.Builder(this).setTitle("确认恢复备份？")
-                    .setMessage("即将恢复 " + validated.optJSONArray("tasks").length() + " 个任务与 " + validated.optJSONArray("sessions").length() + " 条记录，并替换当前本机数据。")
-                    .setNegativeButton("取消",null).setPositiveButton("恢复",(dialog,which) -> worker.execute(() -> {
-                        try {
-                            boolean feedback = repo.settings().optBoolean("hapticsEnabled", true);
-                            JSONObject value = new JSONObject(repo.command("restore",new JSONObject().put("data",validated)));
-                            if (value.has("error")) {message(value.optString("error"));return;}
-                            if (feedback && repo.settings().optBoolean("hapticsEnabled", true)) Haptics.perform(this, "medium");
-                            runOnUiThread(() -> {applyAppearance();refresh();message("已恢复备份");});
-                        } catch (Exception ex) {message("恢复失败，原有数据已保留");}
-                    })).show());
+                runOnUiThread(() -> confirmRestore(validated));
             } catch (Exception ex) {message(ex instanceof IllegalArgumentException ? ex.getMessage() : "备份文件无效或无法读取，原有数据已保留");}
         });
+    }
+    private void confirmRestore(JSONObject validated) {
+        if (channel == null || isFinishing() || isDestroyed()) return;
+        channel.invokeMethod("confirmRestore", Arrays.asList(
+            validated.optJSONArray("tasks").length(),
+            validated.optJSONArray("sessions").length()
+        ), new MethodChannel.Result() {
+            @Override public void success(Object approved) {
+                if (Boolean.TRUE.equals(approved) && !isFinishing() && !isDestroyed()) {
+                    worker.execute(() -> restoreBackup(validated));
+                }
+            }
+
+            @Override public void error(String code, String text, Object details) {
+                message("未能打开恢复确认窗口，请重试");
+            }
+
+            @Override public void notImplemented() {
+                message("未能打开恢复确认窗口，请重试");
+            }
+        });
+    }
+
+    private void restoreBackup(JSONObject validated) {
+        try {
+            boolean feedback = repo.settings().optBoolean("hapticsEnabled", true);
+            JSONObject value = new JSONObject(repo.command("restore", new JSONObject().put("data", validated)));
+            if (value.has("error")) {
+                message(value.optString("error"));
+                return;
+            }
+            if (feedback && repo.settings().optBoolean("hapticsEnabled", true)) Haptics.perform(this, "medium");
+            runOnUiThread(() -> {
+                applyAppearance();
+                refresh();
+                message("已恢复备份");
+            });
+        } catch (Exception ex) {
+            message("恢复失败，原有数据已保留");
+        }
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] grants) {
         super.onRequestPermissionsResult(request,permissions,grants);

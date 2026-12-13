@@ -880,6 +880,62 @@ class EmptyHint extends StatelessWidget {
   );
 }
 
+class DialogActions extends StatelessWidget {
+  const DialogActions({
+    super.key,
+    required this.primaryLabel,
+    required this.onPrimary,
+    required this.onSecondary,
+    this.secondaryLabel = '取消',
+    this.primaryKey,
+    this.secondaryKey,
+    this.danger = false,
+  });
+
+  final String primaryLabel, secondaryLabel;
+  final VoidCallback? onPrimary, onSecondary;
+  final Key? primaryKey, secondaryKey;
+  final bool danger;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    const padding = EdgeInsets.all(8);
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: FilledButton(
+              key: secondaryKey,
+              style: FilledButton.styleFrom(
+                backgroundColor: colors.well,
+                foregroundColor: colors.ink,
+                padding: padding,
+              ),
+              onPressed: onSecondary,
+              child: Text(secondaryLabel, textAlign: TextAlign.center),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: FilledButton(
+              key: primaryKey,
+              style: FilledButton.styleFrom(
+                backgroundColor: danger ? colors.coral : null,
+                foregroundColor: danger ? colors.coralInk : null,
+                padding: padding,
+              ),
+              onPressed: onPrimary,
+              child: Text(primaryLabel, textAlign: TextAlign.center),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 Future<bool> confirmAction(
   BuildContext context, {
   required String title,
@@ -895,25 +951,11 @@ Future<bool> confirmAction(
         title: Text(title),
         content: Text(copy, style: const TextStyle(height: 1.8)),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: danger
-                ? FilledButton.styleFrom(
-                    backgroundColor: AppColors.of(ctx).coral,
-                    foregroundColor: AppColors.of(ctx).coralInk,
-                  )
-                : null,
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(
-              confirm,
-              style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: danger ? AppColors.of(ctx).coralInk : Colors.white,
-              ),
-            ),
+          DialogActions(
+            onSecondary: () => Navigator.pop(ctx, false),
+            primaryLabel: confirm,
+            onPrimary: () => Navigator.pop(ctx, true),
+            danger: danger,
           ),
         ],
       ),

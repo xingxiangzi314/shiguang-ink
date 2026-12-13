@@ -61,6 +61,7 @@ class ShiguangApp extends StatefulWidget {
 class _ShiguangAppState extends State<ShiguangApp> {
   late final FocusController controller;
   final messenger = GlobalKey<ScaffoldMessengerState>();
+  final navigator = GlobalKey<NavigatorState>();
   StreamSubscription<String>? subscription;
   final lightTheme = focusTheme(Brightness.light);
   final darkTheme = focusTheme(Brightness.dark);
@@ -82,6 +83,17 @@ class _ShiguangAppState extends State<ShiguangApp> {
     if (next != themeMode) setState(() => themeMode = next);
   }
 
+  Future<bool> _confirmRestore(int tasks, int records) async {
+    final context = navigator.currentState?.overlay?.context;
+    if (context == null) return false;
+    return confirmAction(
+      context,
+      title: '确认恢复备份？',
+      copy: '即将恢复 $tasks 个任务与 $records 条记录，并替换当前本机数据。',
+      confirm: '恢复',
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -97,7 +109,12 @@ class _ShiguangAppState extends State<ShiguangApp> {
       );
     });
     if (!controller.loaded)
-      unawaited(controller.initialize(polling: widget.startPolling));
+      unawaited(
+        controller.initialize(
+          polling: widget.startPolling,
+          confirmRestore: _confirmRestore,
+        ),
+      );
   }
 
   @override
@@ -113,6 +130,7 @@ class _ShiguangAppState extends State<ShiguangApp> {
     title: '拾光极简',
     debugShowCheckedModeBanner: false,
     scaffoldMessengerKey: messenger,
+    navigatorKey: navigator,
     locale: const Locale('zh', 'CN'),
     supportedLocales: const [Locale('zh', 'CN')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -363,11 +381,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
       ),
       _RetainedPage(
         active: page == 2,
-        builder: () => FocusScreen(
-          controller: c,
-          onToggleControls: _enterDesk,
-          onExit: () => select(1),
-        ),
+        builder: () => FocusScreen(controller: c, onToggleControls: _enterDesk),
       ),
       _RetainedPage(
         active: page == 3,
