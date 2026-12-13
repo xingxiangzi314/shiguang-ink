@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -577,7 +578,7 @@ class FocusScreen extends StatefulWidget {
 
 class _FocusScreenState extends State<FocusScreen> {
   final taskButton = GlobalKey();
-  final styleMenu = GlobalKey<PopupMenuButtonState<DialStyle>>();
+  final styleButton = GlobalKey();
 
   FocusController get controller => widget.controller;
 
@@ -590,6 +591,55 @@ class _FocusScreenState extends State<FocusScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => TaskEditor(controller: controller, task: task),
+    );
+  }
+
+  Future<void> _showStyleMenu() async {
+    final anchor = styleButton.currentContext;
+    if (anchor == null || controller.busy) return;
+    final palette = AppColors.of(context);
+    final fontSize = MediaQuery.textScalerOf(context).scale(14);
+    final width = (fontSize * 4 + 42).clamp(112.0, 184.0);
+    final extent = math.max(34.0, fontSize + 14);
+    final height = math.min(
+      extent * 4.6,
+      MediaQuery.sizeOf(context).height * .65,
+    );
+    var persistence = Future<void>.value();
+
+    await showMenu<void>(
+      context: anchor,
+      semanticLabel: '时钟样式',
+      positionBuilder: (ctx, _) => _dropdownAnchor(anchor, ctx, width: width),
+      color: palette.card,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.black12,
+      elevation: 5,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: palette.line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      constraints: BoxConstraints.tightFor(width: width),
+      menuPadding: EdgeInsets.zero,
+      items: [
+        _DialStyleWheel(
+          initial: controller.state.settings.dial,
+          height: height,
+          extent: extent,
+          onSettled: (style) {
+            persistence = persistence.then((_) async {
+              if (mounted && controller.state.settings.dial != style) {
+                await controller.command('setting', {
+                  'key': 'dial',
+                  'value': style.name,
+                });
+              }
+            });
+            unawaited(persistence);
+          },
+        ),
+      ],
     );
   }
 
@@ -648,37 +698,11 @@ class _FocusScreenState extends State<FocusScreen> {
             ),
           ),
           const SizedBox(width: 4),
-          PopupMenuButton<DialStyle>(
-            key: styleMenu,
+          IconButton(
+            key: styleButton,
             tooltip: '时钟样式',
             icon: Icon(style.icon, size: 22),
-            initialValue: style,
-            position: PopupMenuPosition.under,
-            color: p.card,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-            ),
-            onSelected: (value) {
-              if (value != style)
-                c.command('setting', {'key': 'dial', 'value': value.name});
-            },
-            itemBuilder: (_) => [
-              for (final v in DialStyle.values)
-                PopupMenuItem(
-                  value: v,
-                  child: Row(
-                    children: [
-                      Icon(v.icon, size: 20, color: p.ink),
-                      const SizedBox(width: 12),
-                      Text(v.label),
-                      const Spacer(),
-                      if (v == style)
-                        Icon(Icons.check_rounded, size: 18, color: p.ink),
-                    ],
-                  ),
-                ),
-            ],
+            onPressed: c.busy ? null : _showStyleMenu,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -746,9 +770,7 @@ class _FocusScreenState extends State<FocusScreen> {
                       foregroundColor: p.ink,
                       minimumSize: const Size(58, 46),
                     ),
-                    onPressed: custom
-                        ? () => styleMenu.currentState?.showButtonMenu()
-                        : switchDial,
+                    onPressed: custom ? _showStyleMenu : switchDial,
                     icon: Icon(
                       custom
                           ? Icons.tune_rounded
@@ -1070,6 +1092,31 @@ class _RainProgress extends StatelessWidget {
   }
 }
 
+RelativeRect _dropdownAnchor(
+  BuildContext anchor,
+  BuildContext menuContext, {
+  double? width,
+}) {
+  final overlay =
+      Navigator.of(menuContext).overlay!.context.findRenderObject()
+          as RenderBox;
+  final button = anchor.mounted
+      ? anchor.findRenderObject() as RenderBox?
+      : null;
+  if (button == null || !button.attached || !button.hasSize) {
+    return RelativeRect.fromSize(Rect.zero, overlay.size);
+  }
+  final left = width == null ? 0.0 : (button.size.width - width) / 2;
+  final topLeft = button.localToGlobal(
+    Offset(left, button.size.height + 6),
+    ancestor: overlay,
+  );
+  return RelativeRect.fromSize(
+    topLeft & Size(width ?? button.size.width, 0),
+    overlay.size,
+  );
+}
+
 Future<void> selectTask(
   BuildContext context,
   FocusController c,
@@ -1085,22 +1132,10 @@ Future<void> selectTask(
   }
   final current = c.state.selected;
   final p = AppColors.of(context);
-  final result = await showMenu<({String id, bool edit})>(
+  final result = await showMenu<String>(
     context: context,
     semanticLabel: '选择学习任务',
-    positionBuilder: (ctx, _) {
-      final button = context.findRenderObject() as RenderBox;
-      final overlay =
-          Navigator.of(ctx).overlay!.context.findRenderObject() as RenderBox;
-      final origin = button.localToGlobal(
-        Offset(0, button.size.height + 6),
-        ancestor: overlay,
-      );
-      return RelativeRect.fromRect(
-        origin & Size(button.size.width, 0),
-        Offset.zero & overlay.size,
-      );
-    },
+    positionBuilder: (ctx, _) => _dropdownAnchor(context, ctx),
     color: p.card,
     surfaceTintColor: Colors.transparent,
     elevation: 6,
@@ -1117,7 +1152,7 @@ Future<void> selectTask(
     items: [
       for (final t in c.state.tasks.where((t) => !t.done))
         PopupMenuItem(
-          value: (id: t.id, edit: false),
+          value: t.id,
           height: 44,
           padding: EdgeInsets.zero,
           child: Container(
@@ -1142,24 +1177,10 @@ Future<void> selectTask(
             ),
           ),
         ),
-      if (current != null &&
-          !current.done &&
-          c.state.ctdp.reservation?['taskId'] != current.id) ...[
-        const PopupMenuDivider(height: 8),
-        PopupMenuItem(
-          value: (id: current.id, edit: true),
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Text('编辑当前任务', style: TextStyle(color: p.muted, fontSize: 14)),
-        ),
-      ],
     ],
   );
-  if (result == null || !context.mounted) return;
-  if (result.edit) {
-    onEditor(current);
-  } else if (current?.id != result.id) {
-    await c.command('select', {'id': result.id});
+  if (result != null && context.mounted && current?.id != result) {
+    await c.command('select', {'id': result});
   }
 }
 

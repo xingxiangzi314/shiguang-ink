@@ -5,7 +5,6 @@ import 'package:shiguang_focus/ctdp_ui.dart';
 import 'package:shiguang_focus/ctdp_timeline.dart';
 import 'package:shiguang_focus/main.dart';
 import 'package:shiguang_focus/models.dart';
-import 'package:shiguang_focus/ui.dart';
 
 import 'ctdp_gateway.dart';
 import 'record_navigation.dart';
@@ -33,7 +32,7 @@ void main() {
     'Precedents open from a standard row below the reservation switch',
     (tester) async {
       await mountProtocol(tester, CtdpTestGateway('precedents'));
-      await tester.tap(find.text('设置').last);
+      await tester.tap(find.byTooltip('设置'));
       await tester.pumpAndSettle();
       final settings = find.text('CTDP 链式专注');
       await tester.ensureVisible(settings);
@@ -285,7 +284,7 @@ void main() {
     (g.data['ctdp'] as Json)['enabled'] = false;
     final c = await mountProtocol(tester, g);
     expect(find.byKey(const ValueKey('ctdp-summary')), findsNothing);
-    await tester.tap(find.text('设置').last);
+    await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('CTDP 链式专注'));
     await tester.tap(find.text('CTDP 链式专注'));
@@ -438,14 +437,14 @@ void main() {
           .onChanged,
       isNull,
     );
-    expect(
-      tester
-          .widget<ChoiceBar<String>>(
-            find.byKey(const ValueKey('ctdp-focus-mode')),
-          )
-          .onChanged,
-      isNull,
+    final modes = tester.widgetList<FilledButton>(
+      find.descendant(
+        of: find.byKey(const ValueKey('ctdp-focus-mode')),
+        matching: find.byType(FilledButton),
+      ),
     );
+    expect(modes, hasLength(2));
+    expect(modes.every((button) => button.onPressed == null), isTrue);
     await tester.tap(find.text('最少专注时间'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
@@ -464,6 +463,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('最少专注时间'));
       await tester.pumpAndSettle();
+      expect(find.textContaining('保留当前专注链和判例'), findsOneWidget);
       await tester.enterText(
         find.byKey(const ValueKey('ctdp-minutes-input')),
         '1',

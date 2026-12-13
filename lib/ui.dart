@@ -221,6 +221,18 @@ class Surface extends StatelessWidget {
   }
 }
 
+Widget settingsGroupLabel(BuildContext context, String title) => Padding(
+  padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+  child: Text(
+    title,
+    style: TextStyle(
+      fontSize: 12,
+      fontWeight: FontWeight.normal,
+      color: AppColors.of(context).muted,
+    ),
+  ),
+);
+
 Widget settingsRow(
   BuildContext context,
   IconData icon,
@@ -228,6 +240,7 @@ Widget settingsRow(
   String copy, {
   String? value,
   bool? toggled,
+  Key? switchKey,
   bool border = true,
   bool danger = false,
   bool compact = false,
@@ -283,6 +296,7 @@ Widget settingsRow(
               Transform.scale(
                 scale: .9,
                 child: Switch(
+                  key: switchKey,
                   value: toggled,
                   onChanged: onTap == null ? null : (_) => onTap(),
                 ),

@@ -32,7 +32,7 @@ class _SettingsPageState extends State<SettingsPage> {
       storageKey: const PageStorageKey('settings-scroll'),
       header: const PageHeader(title: '设置'),
       children: [
-        _group(context, '专注偏好'),
+        settingsGroupLabel(context, '专注偏好'),
         Surface(
           radius: _cardRadius,
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 1),
@@ -118,7 +118,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         const SizedBox(height: 20),
-        _group(context, '专注协议'),
+        settingsGroupLabel(context, '专注协议'),
         Surface(
           radius: _cardRadius,
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 1),
@@ -137,7 +137,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         const SizedBox(height: 20),
-        _group(context, '数据与备份'),
+        settingsGroupLabel(context, '数据与备份'),
         Surface(
           radius: _cardRadius,
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 1),
@@ -189,18 +189,6 @@ class _SettingsPageState extends State<SettingsPage> {
       ],
     );
   }
-
-  Widget _group(BuildContext context, String title) => Padding(
-    padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-    child: Text(
-      title,
-      style: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.normal,
-        color: AppColors.of(context).muted,
-      ),
-    ),
-  );
 
   Widget _row(
     BuildContext context,

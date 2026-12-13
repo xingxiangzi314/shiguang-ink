@@ -30,7 +30,7 @@ void main() {
           (reply['ctdp'] as Json)['focusMode'] = next;
           g.responses['ctdpConfigure'] = reply;
           g.saving = Completer<void>();
-          tester.widget<ChoiceBar<String>>(mode).onChanged!(next);
+          await tester.tap(find.text(next == 'up' ? '正计时' : '倒计时'));
           await tester.pump();
           expect(c.busy, isTrue);
           // A save blocks input without pretending there is an active commitment.
@@ -40,13 +40,13 @@ void main() {
             tester.element(find.byKey(const ValueKey('ctdp-page-0'))),
             same(page),
           );
+          final selected = tester.widget<FilledButton>(
+            find.widgetWithText(FilledButton, next == 'up' ? '倒计时' : '正计时'),
+          );
+          expect(selected.onPressed, isNotNull);
           expect(
-            tester
-                .widget<Opacity>(
-                  find.ancestor(of: mode, matching: find.byType(Opacity)).first,
-                )
-                .opacity,
-            1,
+            selected.style!.backgroundColor!.resolve({}),
+            AppColors(dark).ink,
           );
           expect(
             tester
@@ -63,7 +63,7 @@ void main() {
             isNotNull,
           );
           final calls = g.configureRequests;
-          tester.widget<ChoiceBar<String>>(mode).onChanged!(next);
+          await tester.tap(find.text(next == 'up' ? '正计时' : '倒计时'));
           await tester.pump(const Duration(milliseconds: 300));
           expect(g.configureRequests, calls);
           expect(tester.getTopLeft(mode), initialPosition);
@@ -88,7 +88,7 @@ void main() {
       final mode = find.byKey(const ValueKey('ctdp-focus-mode'));
       final before = tester.getTopLeft(mode);
       g.saving = Completer<void>();
-      tester.widget<ChoiceBar<String>>(mode).onChanged!('up');
+      await tester.tap(find.text('正计时'));
       await tester.pump();
       expect(tester.getTopLeft(mode), before);
       g.saving!.complete();
@@ -96,7 +96,12 @@ void main() {
       expect(c.state.ctdp.focusMode, 'down');
       expect(c.busy, isFalse);
       expect(tester.getTopLeft(mode), before);
-      expect(tester.widget<ChoiceBar<String>>(mode).onChanged, isNotNull);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '正计时'))
+            .onPressed,
+        isNotNull,
+      );
       expect(tester.takeException(), isNull);
     },
   );

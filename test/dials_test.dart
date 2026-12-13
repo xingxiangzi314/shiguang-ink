@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiguang_focus/models.dart';
 import 'package:shiguang_focus/controller.dart';
@@ -86,6 +87,39 @@ void main() {
       isFalse,
     );
   });
+  testWidgets('滚动停稳后应用表盘，点击渐隐项不会切换', (tester) async {
+    final gateway = TestGateway();
+    final c = await launchGoals(tester, gateway, page: 2);
+    await tester.tap(find.byTooltip('时钟样式'));
+    await tester.pumpAndSettle();
+    final wheel = find.byKey(const ValueKey('dial-style-wheel'));
+    expect(tester.getSize(wheel).width, lessThan(140));
+    final initial = c.state.settings.dial;
+    await tester.tap(find.text('翻页时钟').hitTestable());
+    await tester.pumpAndSettle();
+    expect(c.state.settings.dial, initial);
+    final gesture = await tester.startGesture(tester.getCenter(wheel));
+    await gesture.moveBy(const Offset(0, -50));
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(c.state.settings.dial, initial);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(c.state.settings.dial, DialStyle.flip);
+    expect(gateway.calls.where((name) => name == 'setting'), hasLength(1));
+    expect(wheel, findsOneWidget);
+  });
+
+  testWidgets('计时页任务下拉只负责选择任务', (tester) async {
+    final gateway = TestGateway();
+    final c = await launchGoals(tester, gateway, page: 2);
+    await tester.tap(find.widgetWithText(OutlinedButton, '数学'));
+    await tester.pumpAndSettle();
+    expect(find.text('编辑当前任务'), findsNothing);
+    await tester.tap(find.text('阅读'));
+    await tester.pumpAndSettle();
+    expect(c.state.selectedTaskId, 'read');
+  });
+
   testWidgets('计时 3 秒进入纯黑，轻触唤回，暂停不会自动隐藏', (tester) async {
     final g = TestGateway();
     g.data['settings']['oled'] = true;
@@ -93,9 +127,13 @@ void main() {
     final desk = find.byKey(const ValueKey('desk-clock'));
     await tester.tap(find.byTooltip('时钟样式'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('极简数字'));
-    await tester.pumpAndSettle();
+    for (var i = DialStyle.rain.index; i < DialStyle.minimal.index; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
     expect(c.state.settings.dial, DialStyle.minimal);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('开始专注'));
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));

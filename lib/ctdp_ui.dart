@@ -819,7 +819,7 @@ class _ProtocolPageState extends State<ProtocolPage> {
       builder: (_) => _ProtocolMinutesDialog(
         title: title,
         value: value,
-        max: key == 'focusMinutes' ? 720 : 60,
+        focus: key == 'focusMinutes',
       ),
     );
     if (mounted && next != null && next != value)
@@ -841,6 +841,50 @@ class _ProtocolPageState extends State<ProtocolPage> {
       await c.command('ctdpConfigure', {'focusMode': mode});
   }
 
+  Widget _focusModePicker(AppColors colors, String mode) {
+    final labelStyle = Theme.of(
+      context,
+    ).textTheme.labelLarge?.copyWith(fontSize: 13, fontWeight: FontWeight.w600);
+    return IntrinsicHeight(
+      key: const ValueKey('ctdp-focus-mode'),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (value, label) in [('up', '正计时'), ('down', '倒计时')]) ...[
+            if (value == 'down') const SizedBox(width: 12),
+            Expanded(
+              child: Semantics(
+                selected: value == mode,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: value == mode ? colors.ink : colors.well,
+                    foregroundColor: value == mode ? colors.card : colors.muted,
+                    disabledBackgroundColor: value == mode
+                        ? Color.lerp(colors.well, colors.ink, .18)
+                        : colors.well,
+                    disabledForegroundColor: value == mode
+                        ? colors.ink
+                        : colors.muted,
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.all(8),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    textStyle: labelStyle,
+                  ),
+                  onPressed: commitmentLocked
+                      ? null
+                      : () => changeFocusMode(value),
+                  child: Text(label, textAlign: TextAlign.center),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Future<void> restart(String kind) async {
     if (await confirmAction(
       context,
@@ -859,394 +903,239 @@ class _ProtocolPageState extends State<ProtocolPage> {
     builder: (context, _) {
       final data = c.state.ctdp, p = AppColors.of(context);
       return Scaffold(
+        appBar: AppBar(
+          backgroundColor: p.background,
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          centerTitle: true,
+          leadingWidth: 72,
+          leading: Center(
+            child: HeaderAction(
+              label: '返回',
+              icon: Icons.chevron_left_rounded,
+              onTap: () => Navigator.pop(context),
+            ),
+          ),
+          title: Text(
+            widget.showPrecedents ? '判例' : 'CTDP 专注',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: p.ink,
+            ),
+          ),
+        ),
         body: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+          top: false,
+          child: ListView(
+            key: ValueKey(
+              widget.showPrecedents ? 'ctdp-precedents-page' : 'ctdp-page-0',
+            ),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 2, 20, 4),
-                child: PageHeader(
-                  title: widget.showPrecedents ? '判例' : 'CTDP 专注',
-                  leading: HeaderAction(
-                    label: '返回',
-                    icon: Icons.arrow_back_rounded,
-                    onTap: () => Navigator.pop(context),
+              if (data.testMode)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: TextButton.icon(
+                    key: const ValueKey('ctdp-test-tools'),
+                    onPressed: () => openCtdpTestTools(context, c),
+                    icon: Icon(Icons.science_outlined, size: 18, color: p.blue),
+                    label: Text(
+                      '测试编辑 · 判例与链条',
+                      style: TextStyle(fontSize: 12, color: p.blue),
+                    ),
                   ),
-                  action: widget.showPrecedents
-                      ? null
-                      : Text(
-                          data.enabled ? '已开启' : '未开启',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: data.enabled ? p.blue : p.muted,
-                          ),
-                        ),
                 ),
-              ),
-              Expanded(
-                child: ListView(
-                  key: ValueKey(
-                    widget.showPrecedents
-                        ? 'ctdp-precedents-page'
-                        : 'ctdp-page-0',
+              if (!widget.showPrecedents) ...[
+                _group([
+                  settingsRow(
+                    context,
+                    Icons.link_rounded,
+                    '链式专注',
+                    '',
+                    compact: true,
+                    switchKey: const ValueKey('ctdp-enabled'),
+                    toggled: data.enabled,
+                    onTap: commitmentLocked
+                        ? null
+                        : () => c.command('ctdpConfigure', {
+                            'enabled': !data.enabled,
+                          }),
                   ),
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                  children: [
-                    if (data.testMode)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: TextButton.icon(
-                          key: const ValueKey('ctdp-test-tools'),
-                          onPressed: () => openCtdpTestTools(context, c),
-                          icon: Icon(
-                            Icons.science_outlined,
-                            size: 18,
-                            color: p.blue,
-                          ),
-                          label: Text(
-                            '测试编辑 · 判例与链条',
-                            style: TextStyle(fontSize: 12, color: p.blue),
-                          ),
+                ]),
+                _hint(
+                  commitmentLocked
+                      ? '本轮专注、预约或待判定处理完成后，才能修改模式与规则。'
+                      : '开始前写下目标，按约完成一轮后增加一个节点。',
+                ),
+                const SizedBox(height: 20),
+                settingsGroupLabel(context, '专注链计时'),
+                _group([
+                  const SizedBox(height: 14),
+                  _focusModePicker(p, data.focusMode),
+                  const SizedBox(height: 4),
+                  _minutesRow('focusMinutes', '最少专注时间', data.focusMinutes),
+                ]),
+                _hint(
+                  data.focusMode == 'up'
+                      ? '从 0 开始计时，满 ${data.focusMinutes} 分钟后可确认入链。'
+                      : '倒计时结束后自动保存时长，等待确认。',
+                ),
+                const SizedBox(height: 20),
+                settingsGroupLabel(context, '预约设置'),
+                _group([
+                  settingsRow(
+                    context,
+                    Icons.event_outlined,
+                    '预约链',
+                    '',
+                    compact: true,
+                    toggled: data.reservationEnabled,
+                    switchKey: const ValueKey('ctdp-reservation-enabled'),
+                    onTap: commitmentLocked
+                        ? null
+                        : () => c.command('ctdpConfigure', {
+                            'reservationEnabled': !data.reservationEnabled,
+                          }),
+                  ),
+                  if (data.reservationEnabled)
+                    _minutesRow(
+                      'reservationMinutes',
+                      '预约启动窗口',
+                      data.reservationMinutes,
+                    ),
+                ]),
+                _hint(
+                  data.reservationEnabled
+                      ? '预约后在规定时间内开始专注，预约链增加一个节点。'
+                      : '直接开始专注，已有预约记录会保留。',
+                ),
+                const SizedBox(height: 20),
+                settingsGroupLabel(context, '链条管理'),
+                _group([
+                  KeyedSubtree(
+                    key: const ValueKey('ctdp-precedents-entry'),
+                    child: settingsRow(
+                      context,
+                      Icons.balance_rounded,
+                      '判例',
+                      '',
+                      compact: true,
+                      value:
+                          '${data.rules('main').length + data.rules('aux').length} 条',
+                      onTap: c.busy ? null : _openPrecedents,
+                    ),
+                  ),
+                  KeyedSubtree(
+                    key: const ValueKey('ctdp-history-entry'),
+                    child: settingsRow(
+                      context,
+                      Icons.history_rounded,
+                      'CTDP 历史',
+                      '',
+                      compact: true,
+                      onTap: _openHistory,
+                    ),
+                  ),
+                  settingsRow(
+                    context,
+                    Icons.info_outline_rounded,
+                    '当前约定',
+                    '',
+                    compact: true,
+                    onTap: _showPrinciples,
+                  ),
+                ]),
+              ] else ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+                  child: Text(
+                    '暂停与提前结束共用判例。判例在本链内持续生效，另起新链时归档。',
+                    style: TextStyle(fontSize: 12, color: p.muted, height: 1.7),
+                  ),
+                ),
+                for (final kind in ['main', 'aux']) ...[
+                  SectionTitle(
+                    kind == 'main' ? '专注链判例' : '预约链判例',
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                    spacing: 10,
+                    trailing: TextButton(
+                      key: ValueKey('ctdp-restart-$kind'),
+                      onPressed: locked ? null : () => restart(kind),
+                      child: Text(
+                        '另起新链',
+                        style: TextStyle(fontSize: 10, color: p.muted),
+                      ),
+                    ),
+                  ),
+                  if (data.rules(kind).isEmpty)
+                    Surface(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        '尚无判例。发生中断时，再明确适用条件。',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: p.muted,
+                          height: 1.7,
                         ),
                       ),
-                    if (!widget.showPrecedents) ...[
-                      Surface(
+                    ),
+                  for (final rule in data.rules(kind))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Surface(
                         padding: const EdgeInsets.all(18),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.all(9),
-                                  decoration: BoxDecoration(
-                                    color: p.blueSoft,
-                                    borderRadius: BorderRadius.circular(13),
-                                  ),
-                                  child: Icon(
-                                    Icons.link_rounded,
-                                    color: p.blue,
-                                    size: 22,
-                                  ),
+                                Icon(
+                                  Icons.balance_rounded,
+                                  size: 18,
+                                  color: p.blue,
                                 ),
-                                const SizedBox(width: 11),
-                                const Expanded(
+                                const SizedBox(width: 8),
+                                Expanded(
                                   child: Text(
-                                    '链式时延协议',
-                                    style: TextStyle(
-                                      fontSize: 16,
+                                    rule['label'] as String,
+                                    style: const TextStyle(
+                                      fontSize: 14,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ),
-                                Switch(
-                                  key: const ValueKey('ctdp-enabled'),
-                                  value: data.enabled,
-                                  onChanged: commitmentLocked
-                                      ? null
-                                      : (value) => c.command('ctdpConfigure', {
-                                          'enabled': value,
-                                        }),
+                                Text(
+                                  _action(rule['action'] as String),
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: p.muted,
+                                  ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 12),
+                            const SizedBox(height: 9),
                             Text(
-                              '每轮开始前约定目标，完成后确认入链。\n预约链可按需开启，判例在各自链内持续适用。',
+                              rule['scope'] as String,
                               style: TextStyle(
                                 fontSize: 12,
                                 color: p.muted,
                                 height: 1.8,
                               ),
                             ),
-                            if (commitmentLocked)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 10),
-                                child: Text(
-                                  '本轮专注、预约或待判定处理完成后，才能修改模式与规则。',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: p.blue,
-                                    height: 1.7,
-                                  ),
-                                ),
-                              ),
-                            const SizedBox(height: 18),
-                            const Text('专注链计时', style: TextStyle(fontSize: 13)),
                             const SizedBox(height: 10),
-                            AbsorbPointer(
-                              absorbing: locked,
-                              child: Opacity(
-                                opacity: commitmentLocked ? .45 : 1,
-                                child: ChoiceBar<String>(
-                                  enableFeedback: false,
-                                  key: const ValueKey('ctdp-focus-mode'),
-                                  values: const ['up', 'down'],
-                                  selected: data.focusMode,
-                                  label: (mode) => mode == 'up' ? '正计时' : '倒计时',
-                                  compact: true,
-                                  onChanged: commitmentLocked
-                                      ? null
-                                      : changeFocusMode,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
                             Text(
-                              data.focusMode == 'up'
-                                  ? '从 0 开始累积，达到约定时长后可结束并确认入链。'
-                                  : '从约定时长倒数，到时保存记录并等待确认入链。',
-                              style: TextStyle(
-                                fontSize: 10,
-                                height: 1.6,
-                                color: p.muted,
-                              ),
-                            ),
-                            const SizedBox(height: 13),
-                            _rule(
-                              context,
-                              '最少专注时间',
-                              '${data.focusMinutes} 分钟',
-                              locked
-                                  ? null
-                                  : () => editMinutes(
-                                      'focusMinutes',
-                                      '最少专注时间',
-                                      data.focusMinutes,
-                                    ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '修改后从下一轮生效，当前链条与判例保留。',
-                              style: TextStyle(
-                                fontSize: 10,
-                                height: 1.6,
-                                color: p.muted,
-                              ),
-                            ),
-                            Divider(height: 22, color: p.line),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      const Text(
-                                        '预约链',
-                                        style: TextStyle(fontSize: 13),
-                                      ),
-                                      const SizedBox(height: 5),
-                                      Text(
-                                        data.reservationEnabled
-                                            ? '按约开始，积累独立的预约节点'
-                                            : '已关闭，可直接开始专注',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: p.muted,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Switch(
-                                  key: const ValueKey(
-                                    'ctdp-reservation-enabled',
-                                  ),
-                                  value: data.reservationEnabled,
-                                  onChanged: commitmentLocked
-                                      ? null
-                                      : (value) => c.command('ctdpConfigure', {
-                                          'reservationEnabled': value,
-                                        }),
-                                ),
-                              ],
-                            ),
-                            if (data.reservationEnabled) ...[
-                              const SizedBox(height: 8),
-                              _rule(
-                                context,
-                                '预约启动窗口',
-                                '${data.reservationMinutes} 分钟',
-                                locked
-                                    ? null
-                                    : () => editMinutes(
-                                        'reservationMinutes',
-                                        '预约启动窗口',
-                                        data.reservationMinutes,
-                                      ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Surface(
-                        key: const ValueKey('ctdp-precedents-entry'),
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        radius: 20,
-                        child: settingsRow(
-                          context,
-                          Icons.balance_rounded,
-                          '判例',
-                          '查看专注链与预约链判例',
-                          border: false,
-                          onTap: c.busy ? null : _openPrecedents,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Surface(
-                        key: const ValueKey('ctdp-history-entry'),
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        radius: 20,
-                        child: settingsRow(
-                          context,
-                          Icons.history_rounded,
-                          'CTDP 历史',
-                          '查看链条时间线与各轮任务进度',
-                          border: false,
-                          onTap: _openHistory,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Surface(
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            const SectionTitle(
-                              '当前约定',
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              spacing: 12,
-                            ),
-                            _principle(
-                              context,
-                              Icons.flag_outlined,
-                              '开始前声明本次目标',
-                              '点击确认并开始，即进入本轮承诺。',
-                            ),
-                            _principle(
-                              context,
-                              Icons.verified_outlined,
-                              '履约后确认，再增加节点',
-                              '记录时长与判定成功分别保存。',
-                            ),
-                            _principle(
-                              context,
-                              Icons.balance_rounded,
-                              '允许例外，就成为判例',
-                              '相同条件在本条链内持续适用。',
-                            ),
-                            _principle(
-                              context,
-                              Icons.history_rounded,
-                              '断链归档，学习时长保留',
-                              '间隔几天未学习不会自动断链。',
+                              '同类情况 · 本链持续允许',
+                              style: TextStyle(fontSize: 10, color: p.blue),
                             ),
                           ],
                         ),
                       ),
-                    ] else ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
-                        child: Text(
-                          '暂停与提前结束共用判例。判例在本链内持续生效，另起新链时归档。',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: p.muted,
-                            height: 1.7,
-                          ),
-                        ),
-                      ),
-                      for (final kind in ['main', 'aux']) ...[
-                        SectionTitle(
-                          kind == 'main' ? '专注链判例' : '预约链判例',
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
-                          spacing: 10,
-                          trailing: TextButton(
-                            key: ValueKey('ctdp-restart-$kind'),
-                            onPressed: locked ? null : () => restart(kind),
-                            child: Text(
-                              '另起新链',
-                              style: TextStyle(fontSize: 10, color: p.muted),
-                            ),
-                          ),
-                        ),
-                        if (data.rules(kind).isEmpty)
-                          Surface(
-                            padding: const EdgeInsets.all(20),
-                            child: Text(
-                              '尚无判例。发生中断时，再明确适用条件。',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: p.muted,
-                                height: 1.7,
-                              ),
-                            ),
-                          ),
-                        for (final rule in data.rules(kind))
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: Surface(
-                              padding: const EdgeInsets.all(18),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Icon(
-                                        Icons.balance_rounded,
-                                        size: 18,
-                                        color: p.blue,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          rule['label'] as String,
-                                          style: const TextStyle(
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                      Text(
-                                        _action(rule['action'] as String),
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: p.muted,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 9),
-                                  Text(
-                                    rule['scope'] as String,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: p.muted,
-                                      height: 1.8,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    '同类情况 · 本链持续允许',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      color: p.blue,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        const SizedBox(height: 14),
-                      ],
-                    ],
-                  ],
-                ),
-              ),
+                    ),
+                  const SizedBox(height: 14),
+                ],
+              ],
             ],
           ),
         ),
@@ -1254,33 +1143,82 @@ class _ProtocolPageState extends State<ProtocolPage> {
     },
   );
 
-  Widget _rule(
-    BuildContext context,
-    String label,
-    String value,
-    VoidCallback? onTap,
-  ) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(12),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
-          Text(
-            value,
-            style: TextStyle(fontSize: 13, color: AppColors.of(context).muted),
-          ),
-          const SizedBox(width: 7),
-          Icon(
-            Icons.chevron_right_rounded,
-            size: 18,
-            color: AppColors.of(context).muted,
-          ),
-        ],
+  Widget _group(List<Widget> rows) => Surface(
+    radius: 20,
+    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 1),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rows,
+    ),
+  );
+
+  Widget _hint(String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(10, 7, 10, 0),
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 12,
+        height: 1.5,
+        color: AppColors.of(context).muted,
       ),
     ),
   );
+
+  Widget _minutesRow(String key, String title, int minutes) => settingsRow(
+    context,
+    Icons.schedule_rounded,
+    title,
+    '',
+    compact: true,
+    value: '$minutes 分钟',
+    onTap: locked ? null : () => editMinutes(key, title, minutes),
+  );
+
+  Future<void> _showPrinciples() => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 22, 24, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SectionTitle('当前约定'),
+            _principle(
+              ctx,
+              Icons.flag_outlined,
+              '开始前声明本次目标',
+              '点击确认并开始，即进入本轮承诺。',
+            ),
+            _principle(
+              ctx,
+              Icons.verified_outlined,
+              '履约后确认，再增加节点',
+              '记录时长与判定成功分别保存。',
+            ),
+            _principle(
+              ctx,
+              Icons.balance_rounded,
+              '允许例外，就成为判例',
+              '相同条件在本条链内持续适用。',
+            ),
+            _principle(
+              ctx,
+              Icons.history_rounded,
+              '断链归档，学习时长保留',
+              '间隔几天未学习不会自动断链。',
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Widget _principle(
     BuildContext context,
     IconData icon,
@@ -1333,11 +1271,12 @@ class _ProtocolPageState extends State<ProtocolPage> {
 
 class _ProtocolMinutesDialog extends StatefulWidget {
   final String title;
-  final int value, max;
+  final int value;
+  final bool focus;
   const _ProtocolMinutesDialog({
     required this.title,
     required this.value,
-    required this.max,
+    required this.focus,
   });
   @override
   State<_ProtocolMinutesDialog> createState() => _ProtocolMinutesDialogState();
@@ -1355,6 +1294,7 @@ class _ProtocolMinutesDialogState extends State<_ProtocolMinutesDialog> {
   Widget build(BuildContext context) {
     final n = int.tryParse(input.text);
     return AlertDialog(
+      scrollable: true,
       title: Text(widget.title, style: const TextStyle(fontSize: 18)),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1374,7 +1314,9 @@ class _ProtocolMinutesDialogState extends State<_ProtocolMinutesDialog> {
           ),
           const SizedBox(height: 12),
           Text(
-            '修改已有链的时长约定，会归档该链并从 0 开始。',
+            widget.focus
+                ? '可设置 1–720 分钟。下轮开始生效，保留当前专注链和判例。'
+                : '可设置 1–60 分钟。更改时长会归档已有的预约链及判例。',
             style: TextStyle(
               fontSize: 11,
               color: AppColors.of(context).muted,
@@ -1388,7 +1330,7 @@ class _ProtocolMinutesDialogState extends State<_ProtocolMinutesDialog> {
           onSecondary: () => Navigator.pop(context),
           primaryKey: const ValueKey('ctdp-save-minutes'),
           primaryLabel: '保存约定',
-          onPrimary: n != null && n >= 1 && n <= widget.max
+          onPrimary: n != null && n >= 1 && n <= (widget.focus ? 720 : 60)
               ? () => Navigator.pop(context, n)
               : null,
         ),

@@ -49,6 +49,7 @@ class TestGateway implements FocusGateway {
   Future<String> command(String name, Json params) async {
     calls.add(name);
     if (fail) throw StateError('offline bridge error');
+    if (name == 'select') data['selectedTaskId'] = params['id'];
     if (name == 'addSession') {
       additions.add(Map<String, dynamic>.from(params));
       final task =

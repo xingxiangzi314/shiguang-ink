@@ -1,5 +1,126 @@
 part of 'tasks.dart';
 
+class _DialStyleWheel extends PopupMenuEntry<void> {
+  const _DialStyleWheel({
+    required this.initial,
+    required this.height,
+    required this.extent,
+    required this.onSettled,
+  });
+
+  final DialStyle initial;
+  @override
+  final double height;
+  final double extent;
+  final ValueChanged<DialStyle> onSettled;
+
+  @override
+  bool represents(void value) => false;
+
+  @override
+  State<_DialStyleWheel> createState() => _DialStyleWheelState();
+}
+
+class _DialStyleWheelState extends State<_DialStyleWheel> {
+  late int selected = widget.initial.index;
+  late int settled = widget.initial.index;
+  late final wheel = FixedExtentScrollController(initialItem: selected);
+
+  @override
+  void dispose() {
+    wheel.dispose();
+    super.dispose();
+  }
+
+  void _step(int direction) {
+    final next = (selected + direction).clamp(0, DialStyle.values.length - 1);
+    if (next == selected || !wheel.hasClients) return;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      wheel.jumpToItem(next);
+    } else {
+      unawaited(
+        wheel.animateToItem(
+          next,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.arrowUp): () => _step(-1),
+      const SingleActivator(LogicalKeyboardKey.arrowDown): () => _step(1),
+    },
+    child: Focus(
+      autofocus: true,
+      child: SizedBox(
+        height: widget.height,
+        child: NotificationListener<ScrollEndNotification>(
+          onNotification: (notification) {
+            final metrics = notification.metrics;
+            if (metrics is FixedExtentMetrics && metrics.itemIndex != settled) {
+              settled = metrics.itemIndex;
+              widget.onSettled(DialStyle.values[settled]);
+            }
+            return false;
+          },
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.transparent,
+                Color(0x55000000),
+                Colors.black,
+                Colors.black,
+                Color(0x55000000),
+                Colors.transparent,
+              ],
+              stops: [0, .25, .41, .59, .75, 1],
+            ).createShader(bounds),
+            child: ListWheelScrollView(
+              key: const ValueKey('dial-style-wheel'),
+              controller: wheel,
+              physics: const FixedExtentScrollPhysics(),
+              itemExtent: widget.extent,
+              diameterRatio: 1.7,
+              onSelectedItemChanged: (index) =>
+                  setState(() => selected = index),
+              children: [
+                for (final v in DialStyle.values)
+                  Semantics(
+                    selected: v.index == selected,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Text(
+                          v.label,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                color: AppColors.of(context).ink,
+                                fontWeight: v.index == selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class FocusDial extends StatelessWidget {
   final FocusState state;
   final bool full;

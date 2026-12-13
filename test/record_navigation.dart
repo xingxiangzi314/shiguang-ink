@@ -25,7 +25,7 @@ Future<void> showStatsRecords(
 }
 
 Future<void> showCtdpHistory(WidgetTester tester) async {
-  await tester.tap(find.text('设置').last);
+  await tester.tap(find.byTooltip('设置'));
   await tester.pumpAndSettle();
   final protocol = find.text('CTDP 链式专注');
   await tester.ensureVisible(protocol);
