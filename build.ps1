@@ -35,6 +35,13 @@ $apkName = "拾光极简-$VersionName-build$buildNumber.apk"
 $apk = Join-Path $versionDirectory $apkName
 $tag = "release/$VersionName-build$buildNumber"
 $manifest = "$apk.json"
+if (!$Rebuild) {
+    if ((Test-Path -LiteralPath $apk) -or (Test-Path -LiteralPath "$apk.idsig")) {
+        throw "已归档的安装包不能覆盖：$apk"
+    }
+    $delivery = Join-Path $PSScriptRoot 'build/delivery'
+    $apk = Join-Path $delivery $apkName
+}
 if (Test-Path -LiteralPath $manifest) { throw "已有构建记录：$manifest" }
 if (!$Rebuild -and !(Test-Path -LiteralPath $archive)) {
     Invoke-ReleaseGit init --quiet --bare $archive
@@ -51,6 +58,7 @@ function Run-Checked { param([string]$Program,[string[]]$Arguments)
 Push-Location $PSScriptRoot
 $staging = $null
 $stagedApk = $null
+$verified = $false
 try {
     Run-Checked $flutter @('pub','get','--offline')
     if (!$Rebuild) {
@@ -68,21 +76,25 @@ try {
     Run-Checked $java @('-jar',$signer,'verify','--verbose','--print-certs','--v4-signature-file',"$stagedApk.idsig",$stagedApk)
     Run-Checked $zipalign @('-c','-P','16','4',$stagedApk)
     if (-not (Test-Path -LiteralPath "$stagedApk.idsig" -PathType Leaf)) { throw '未生成对应的 idsig。' }
+    $verified = $true
     New-Item -ItemType Directory -Force -Path $versionDirectory | Out-Null
     if (!$Rebuild) {
+        New-Item -ItemType Directory -Force -Path $delivery | Out-Null
         Save-ReleaseSnapshot $archive $tag $commit $environmentInfo $stagedApk $manifest
     }
     Move-Item -LiteralPath "$stagedApk.idsig" -Destination "$apk.idsig"
     try {
         Move-Item -LiteralPath $stagedApk -Destination $apk
     } catch {
-        Remove-Item -LiteralPath "$apk.idsig"
+        Move-Item -LiteralPath "$apk.idsig" -Destination "$stagedApk.idsig"
         throw
     }
     Write-Output "APK 已生成：$apk"
     Get-FileHash -LiteralPath $apk -Algorithm SHA256
 } finally {
-    if ($stagedApk) {
+    if ($verified -and (Test-Path -LiteralPath $stagedApk)) {
+        Write-Warning "发布未完成，已保留签名产物：$staging"
+    } elseif ($stagedApk) {
         foreach ($file in @($stagedApk, "$stagedApk.idsig")) {
             if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
         }
