@@ -174,8 +174,15 @@ class TestGateway implements FocusGateway {
       data['active'] = null;
       data['elapsedMs'] = 0;
     }
-    if (name == 'saveTask')
-      (data['tasks'] as List).add({...params, 'id': 'new', 'done': false});
+    if (name == 'saveTask') {
+      final tasks = data['tasks'] as List;
+      final index = tasks.indexWhere((t) => t['id'] == params['id']);
+      if (index < 0) {
+        tasks.add({...params, 'id': 'new', 'done': false});
+      } else {
+        tasks[index] = {...tasks[index] as Json, ...params};
+      }
+    }
     return jsonEncode(data);
   }
 

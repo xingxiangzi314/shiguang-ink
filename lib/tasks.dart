@@ -615,21 +615,35 @@ class _FocusScreenState extends State<FocusScreen> {
       }
 
       final cloud = active != null && showProgress;
-      final currentTime = clockText(
-        s.clockMs,
-        countdown: s.countingDown,
-      ).replaceFirst(RegExp(r'^00:'), '');
-      final headline = pending
+      final editable =
+          active == null &&
+          !pending &&
+          selected != null &&
+          !s.ctdp.enabled &&
+          s.ctdp.reservation == null;
+      final mode = s.countingDown ? '倒计时' : '正计时';
+      final caption = pending
           ? '等待判定'
-          : goal.isNotEmpty
-          ? goal
           : active == null
-          ? c.statistics.today == 0
-                ? '开启今日专注'
-                : '今日已专注 ${durationText(c.statistics.today)}'
-          : running
-          ? ''
-          : '已暂停';
+          ? '今日已专注 ${durationText(c.statistics.today)}'
+          : !running
+          ? '已暂停'
+          : mode;
+      void setTimer(String type, int minutes) {
+        if (!editable ||
+            c.busy ||
+            (selected.mode == type && selected.minutes == minutes))
+          return;
+        c.command('saveTask', {
+          'id': selected.id,
+          'title': selected.title,
+          'icon': selected.icon,
+          'color': selected.color,
+          'mode': type,
+          'minutes': minutes,
+        });
+      }
+
       final header = Row(
         children: [
           OutlinedButton(
@@ -662,10 +676,21 @@ class _FocusScreenState extends State<FocusScreen> {
                   disabledForegroundColor: p.ink,
                 ),
                 onPressed: canEdit ? choose : null,
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (active == null && !pending) ...[
+                      const SizedBox(width: 5),
+                      const Icon(Icons.keyboard_arrow_down_rounded, size: 17),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -705,7 +730,7 @@ class _FocusScreenState extends State<FocusScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton.filledTonal(
-                    tooltip: cloud ? '切换数字时钟' : '切换雨云进度',
+                    tooltip: cloud ? '切换简洁进度' : '切换雨云进度',
                     style: IconButton.styleFrom(
                       backgroundColor: p.well,
                       foregroundColor: p.ink,
@@ -714,7 +739,7 @@ class _FocusScreenState extends State<FocusScreen> {
                     onPressed: switchDial,
                     icon: Icon(
                       cloud
-                          ? Icons.schedule_rounded
+                          ? Icons.horizontal_rule_rounded
                           : Icons.water_drop_outlined,
                       size: 21,
                     ),
@@ -745,62 +770,122 @@ class _FocusScreenState extends State<FocusScreen> {
                 ],
               ),
             );
-      final label = cloud
-          ? '$currentTime  ·  ${(progress * 100).floor()}%'
-          : (s.countingDown ? '倒计时' : '正计时');
-      final modeEditable =
-          canEdit &&
-          selected != null &&
-          !s.ctdp.enabled &&
-          s.ctdp.reservation == null;
       final dial = Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: active == null ? null : switchDial,
-            child: SizedBox(
-              height: 112,
-              child: Center(
-                child: AnimatedSwitcher(
-                  duration: duration,
-                  child: cloud
-                      ? _RainProgress(progress: progress, duration: duration)
-                      : ClockDigits(state: s, size: 82, centered: true),
+          if (active != null && (goal.isNotEmpty || widget.compact)) ...[
+            Tooltip(
+              message: goal.isEmpty ? title : goal,
+              child: Text(
+                goal.isEmpty ? title : goal,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w600,
+                  color: p.ink,
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-          TextButton(
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              minimumSize: const Size(94, 39),
-              backgroundColor: p.well,
-              foregroundColor: p.muted,
-              disabledForegroundColor: p.muted,
+            const SizedBox(height: 10),
+          ],
+          Text(
+            caption,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: p.muted,
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
             ),
-            onPressed: modeEditable
-                ? () => edit(selected)
-                : active != null
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: active != null
                 ? switchDial
+                : editable && s.countingDown && !c.busy
+                ? () => edit(selected)
                 : null,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontFeatures: [FontFeature.tabularFigures()],
+            child: ClockDigits(
+              state: s,
+              size: active == null ? 86 : 92,
+              centered: true,
+            ),
+          ),
+          const SizedBox(height: 20),
+          if (active != null) ...[
+            AnimatedSwitcher(
+              duration: duration,
+              child: cloud
+                  ? _RainProgress(
+                      progress: progress,
+                      duration: running ? duration : Duration.zero,
+                    )
+                  : SizedBox(
+                      height: 76,
+                      child: Center(
+                        child: FractionallySizedBox(
+                          widthFactor: .7,
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 4,
+                            borderRadius: BorderRadius.circular(4),
+                            color: p.ink,
+                            backgroundColor: p.well,
+                          ),
+                        ),
+                      ),
+                    ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              s.countingDown
+                  ? '已完成 ${(progress * 100).floor()}%  ·  共 ${durationText(active.targetMs)}'
+                  : '本轮时长占每日目标 ${(s.elapsedMs * 100 ~/ (s.settings.goal * 60000))}%',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: p.muted, fontSize: 13),
+            ),
+          ] else if (editable) ...[
+            SizedBox(
+              width: 204,
+              child: ChoiceBar<String>(
+                values: const ['up', 'down'],
+                selected: selected.mode,
+                label: (v) => v == 'up' ? '正计时' : '倒计时',
+                verticalPadding: 9,
+                enableFeedback: false,
+                onChanged: c.busy ? null : (v) => setTimer(v, selected.minutes),
+              ),
+            ),
+            const SizedBox(height: 16),
+            AnimatedOpacity(
+              opacity: s.countingDown ? 1 : 0,
+              duration: duration,
+              child: IgnorePointer(
+                ignoring: !s.countingDown,
+                child: ExcludeSemantics(
+                  excluding: !s.countingDown,
+                  child: _DurationPresets(
+                    minutes: selected.minutes,
+                    onPick: c.busy
+                        ? null
+                        : (minutes) {
+                            if (minutes == null) {
+                              edit(selected);
+                            } else {
+                              setTimer('down', minutes);
+                            }
+                          },
                   ),
                 ),
-                if (modeEditable) ...[
-                  const SizedBox(width: 4),
-                  const Icon(Icons.expand_more_rounded, size: 17),
-                ],
-              ],
+              ),
             ),
-          ),
+          ] else if (!pending)
+            Text(
+              selected == null ? '请选择学习任务' : 'CTDP  ·  $mode',
+              style: TextStyle(color: p.muted),
+            ),
         ],
       );
       return Material(
@@ -813,16 +898,20 @@ class _FocusScreenState extends State<FocusScreen> {
               padding: const EdgeInsets.fromLTRB(22, 6, 22, 0),
               child: Column(
                 children: [
-                  header,
+                  IgnorePointer(
+                    ignoring: widget.compact,
+                    child: AnimatedOpacity(
+                      duration: duration,
+                      opacity: widget.compact ? 0 : 1,
+                      child: header,
+                    ),
+                  ),
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, bounds) {
                         final height = bounds.maxHeight;
-                        final dialTop =
-                            (height * (widget.compact ? .285 : .325)).clamp(
-                              78.0,
-                              285.0,
-                            );
+                        final dialTop = (height * (widget.compact ? .22 : .18))
+                            .clamp(12.0, 180.0);
                         final bottom = widget.compact
                             ? (height * .083).clamp(24.0, 84.0)
                             : 26.0;
@@ -834,46 +923,7 @@ class _FocusScreenState extends State<FocusScreen> {
                               children: [
                                 Column(
                                   children: [
-                                    SizedBox(
-                                      height: dialTop,
-                                      child: Align(
-                                        alignment: Alignment.topCenter,
-                                        child: Padding(
-                                          padding: const EdgeInsets.only(
-                                            top: 20,
-                                          ),
-                                          child: headline.isEmpty
-                                              ? null
-                                              : Container(
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 20,
-                                                        vertical: 9,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color: p.well,
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          21,
-                                                        ),
-                                                  ),
-                                                  child: Text(
-                                                    headline,
-                                                    maxLines: 2,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    textAlign: TextAlign.center,
-                                                    style: TextStyle(
-                                                      fontSize: 14,
-                                                      fontWeight:
-                                                          FontWeight.w500,
-                                                      color: p.muted,
-                                                    ),
-                                                  ),
-                                                ),
-                                        ),
-                                      ),
-                                    ),
+                                    SizedBox(height: dialTop),
                                     dial,
                                     const SizedBox(height: 28),
                                   ],
@@ -921,6 +971,48 @@ class _FocusScreenState extends State<FocusScreen> {
       );
     },
   );
+}
+
+class _DurationPresets extends StatelessWidget {
+  static const presets = [15, 25, 45, 60];
+  final int minutes;
+  final ValueChanged<int?>? onPick;
+  const _DurationPresets({required this.minutes, required this.onPick});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppColors.of(context);
+    Widget option(int? value) {
+      final chosen = value == null
+          ? !presets.contains(minutes)
+          : minutes == value;
+      return Semantics(
+        selected: chosen,
+        child: TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 40),
+            padding: const EdgeInsets.symmetric(horizontal: 11),
+            foregroundColor: chosen ? p.ink : p.muted,
+            backgroundColor: chosen ? p.well : null,
+          ),
+          onPressed: onPick == null ? null : () => onPick!(value),
+          child: Text(
+            value == null ? '自定义' : '${value}分',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: chosen ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 4,
+      children: [for (final value in presets) option(value), option(null)],
+    );
+  }
 }
 
 class _RainProgress extends StatelessWidget {

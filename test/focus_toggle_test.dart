@@ -236,7 +236,7 @@ void main() {
     final button = find.byType(FocusToggleButton);
     final immersiveCenter = tester.getCenter(button);
     expect(tester.widget<FocusToggleButton>(button).size, 60);
-    expect(find.byTooltip('切换数字时钟'), findsOneWidget);
+    expect(find.byTooltip('切换简洁进度'), findsOneWidget);
     expect(find.byTooltip('关闭完成提醒'), findsOneWidget);
     expect(iconProgress(tester), 1);
     await tester.tap(find.byType(FocusToggleButton));
