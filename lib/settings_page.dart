@@ -301,7 +301,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-const _appVersion = '2.3-a18';
+const _appVersion = '2.3-a19';
 
 class _AboutPage extends StatelessWidget {
   const _AboutPage({required this.controller});
