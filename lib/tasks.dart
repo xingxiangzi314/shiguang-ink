@@ -1,0 +1,1285 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'controller.dart';
+import 'ctdp_ui.dart';
+import 'focus_toggle.dart';
+import 'models.dart';
+import 'statistics.dart';
+
+import 'focus_goal_dialog.dart';
+import 'ui.dart';
+
+Future<void> _toggleFocus(
+  BuildContext context,
+  FocusController controller, {
+  FocusTask? task,
+}) async {
+  if (controller.busy || controller.goalPromptOpen) return;
+  if (controller.state.ctdp.pending != null) {
+    await showProtocolReview(context, controller);
+    return;
+  }
+  final reservation = controller.state.ctdp.reservation;
+  if (reservation != null && task != null && task.id != reservation['taskId']) {
+    controller.message('请先处理当前预约，再切换任务');
+    return;
+  }
+  final active = controller.state.active;
+  if (active != null) {
+    if (task != null && task.id != active.taskId) {
+      controller.message('请先结束当前专注');
+      return;
+    }
+    await controller.command(active.running ? 'pause' : 'resume', {
+      'id': active.taskId,
+    });
+    if (context.mounted && controller.state.ctdp.pending != null)
+      await showProtocolReview(context, controller);
+    return;
+  }
+
+  final selected = task ?? controller.state.selected;
+  if (selected == null) return;
+  final protocol = controller.state.ctdp;
+  if (!protocol.enabled && !controller.state.settings.promptFocusGoal) {
+    await controller.command('start', {'id': selected.id});
+    return;
+  }
+  controller.goalPromptOpen = true;
+  try {
+    final confirmed = await showDialog<String>(
+      context: context,
+      builder: (_) => FocusGoalDialog(
+        task: selected,
+        protocol: protocol.enabled ? protocol : null,
+      ),
+    );
+    if (!context.mounted || confirmed == null) return;
+    await controller.command('start', {'id': selected.id, 'goal': confirmed});
+  } finally {
+    controller.goalPromptOpen = false;
+  }
+}
+
+Future<void> finishFocus(
+  BuildContext context,
+  FocusController controller,
+) async {
+  final before = controller.state;
+  if (before.active == null) return;
+  if (before.active!.protocol != null) {
+    if (await controller.command('finish') && context.mounted)
+      await showProtocolReview(context, controller);
+    return;
+  }
+  final short = before.elapsedMs <= 10000;
+  final yes = await confirmAction(
+    context,
+    title: short ? '结束这次专注？' : '保存这次专注？',
+    copy: short
+        ? '当前有效专注不超过 10 秒。结束时若仍不超过 10 秒，将不生成记录、不计入统计。'
+        : '本次有效专注 ${durationText(before.elapsedMs)}。结束后会计入统计，随时可以开始下一次。',
+    confirm: short ? '结束' : '结束并保存',
+    danger: true,
+  );
+  if (yes && await controller.command('finish')) {
+    controller.message(
+      controller.state.sessions.length > before.sessions.length
+          ? '专注已结束，记录已保存'
+          : '有效专注不超过 10 秒，本次未计入统计',
+    );
+  }
+}
+
+class TodoPage extends StatefulWidget {
+  final FocusController controller;
+  final VoidCallback onClock;
+  const TodoPage({super.key, required this.controller, required this.onClock});
+  @override
+  State<TodoPage> createState() => _TodoPageState();
+}
+
+class _TodoPageState extends State<TodoPage> {
+  bool showDone = true;
+  FocusController get c => widget.controller;
+  void _openEditor([FocusTask? task]) {
+    if (c.busy) return;
+    c.feedback();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => TaskEditor(controller: c, task: task),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = c.state, p = AppColors.of(context), now = beijingNow();
+    final stats = c.statistics;
+    final tasks = s.tasks.where((t) => showDone || !t.done).toList();
+    final done = s.tasks.where((t) => t.done).length;
+    final goalMs = s.settings.goal * 60000;
+    final remainingMs = goalMs - stats.today;
+    return PageLayout(
+      storageKey: const PageStorageKey('todo-scroll'),
+      header: PageHeader(
+        title: dateText(now),
+        titleSuffix: '星期${'一二三四五六日'[now.weekday - 1]}',
+        action: HeaderAction(
+          icon: Icons.add_rounded,
+          label: '添加学习任务',
+          onTap: _openEditor,
+        ),
+      ),
+      children: [
+        ClockCard(
+          controller: c,
+          onEditor: _openEditor,
+          onClock: widget.onClock,
+        ),
+        if (s.ctdp.enabled) ...[
+          const SizedBox(height: 12),
+          CtdpCard(controller: c, onStart: () => _toggleFocus(context, c)),
+        ],
+        const SizedBox(height: 14),
+        Surface(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+          child: Row(
+            children: [
+              SizedBox.square(
+                dimension: 56,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CircularProgressIndicator(
+                      value: (stats.today / goalMs).clamp(0, 1),
+                      strokeWidth: 6,
+                      strokeCap: StrokeCap.round,
+                      backgroundColor: p.well,
+                      color: remainingMs <= 0 ? p.done : p.ink,
+                    ),
+                    Center(
+                      child: Text(
+                        '${(100 * stats.today / goalMs).floor().clamp(0, 100)}%',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            '今日专注',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '连续 ${stats.streak} 天',
+                          style: TextStyle(color: p.muted, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: HoursMinutesText(
+                            milliseconds: stats.today,
+                            numberSize: 22,
+                            unitSize: 11,
+                            alignment: Alignment.centerLeft,
+                          ),
+                        ),
+                        Text(
+                          '目标 ${goalHoursText(s.settings.goal)} 小时',
+                          style: TextStyle(fontSize: 11, color: p.muted),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 22),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: SectionTitle(
+            '待办',
+            fontSize: 17,
+            spacing: 10,
+            trailing: done > 0
+                ? GestureDetector(
+                    onTap: () => setState(() => showDone = !showDone),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          showDone ? '收起已完成' : '已完成 $done',
+                          style: TextStyle(fontSize: 12, color: p.muted),
+                        ),
+                        const SizedBox(width: 3),
+                        Icon(
+                          showDone
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          size: 18,
+                          color: p.muted,
+                        ),
+                      ],
+                    ),
+                  )
+                : Text(
+                    '${s.tasks.where((t) => !t.done).length} 个任务',
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
+          ),
+        ),
+        if (tasks.isEmpty && done == 0)
+          Surface(
+            child: s.tasks.isEmpty
+                ? const EmptyHint('暂无待办', '点击右上角 ＋ 添加学习任务')
+                : const EmptyHint('待办已全部完成', ''),
+          ),
+        for (final task in tasks)
+          Padding(
+            key: ValueKey(task.id),
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _taskRow(context, task, stats.durationForTask(task.id)),
+          ),
+      ],
+    );
+  }
+
+  Widget _taskRow(BuildContext context, FocusTask task, int total) {
+    final s = c.state, p = AppColors.of(context);
+    final active = s.active?.taskId == task.id;
+    final running = active && s.active!.running;
+    final mode = s.ctdp.enabled ? s.ctdp.focusMode : task.mode;
+    final minutes = s.ctdp.enabled ? s.ctdp.focusMinutes : task.minutes;
+    final timing = mode == 'up' ? '正计时' : '倒计时 $minutes 分钟';
+    final locked = active || s.ctdp.reservation?['taskId'] == task.id;
+    return Surface(
+      radius: 21,
+      padding: const EdgeInsets.fromLTRB(18, 10, 7, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: task.done
+                  ? null
+                  : () => c.command('select', {'id': task.id}),
+              onLongPress: () {
+                if (locked) {
+                  c.message(active ? '请先结束该任务的专注' : '请先处理该任务的预约');
+                  return;
+                }
+                _openEditor(task);
+              },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    task.title,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      decoration: task.done ? TextDecoration.lineThrough : null,
+                      color: task.done
+                          ? p.blend(0xff949494, 0xff929292)
+                          : p.ink,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (!task.done) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '${active ? (running ? '专注中' : '已暂停') : timing}  ·  累计 ${durationText(total).replaceAll(" ", "")}',
+                      style: TextStyle(fontSize: 11, color: p.muted),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (!task.done)
+            IconButton(
+              tooltip: running
+                  ? '暂停${task.title}'
+                  : active
+                  ? '继续${task.title}'
+                  : '开始${task.title}',
+              onPressed: c.busy
+                  ? null
+                  : () => _toggleFocus(context, c, task: task),
+              icon: RoundedPlayIcon(
+                progress: running ? 1 : 0,
+                color: p.ink,
+                size: 27,
+              ),
+            ),
+          IconButton(
+            tooltip: task.done ? '恢复${task.title}' : '完成${task.title}',
+            onPressed: locked || c.busy
+                ? null
+                : () => c.command('doneTask', {'id': task.id}),
+            icon: task.done
+                ? Container(
+                    width: 23,
+                    height: 23,
+                    decoration: BoxDecoration(
+                      color: p.done,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.check_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                  )
+                : Icon(
+                    Icons.circle_outlined,
+                    size: 24,
+                    color: locked ? p.line : p.blend(0xffc7c7c7, 0xff666666),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ClockCard extends StatelessWidget {
+  final VoidCallback onClock;
+  final FocusController controller;
+  final void Function([FocusTask?]) onEditor;
+  const ClockCard({
+    required this.onClock,
+    super.key,
+    required this.controller,
+    required this.onEditor,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final s = controller.state, p = AppColors.of(context), a = s.active;
+    final minutes = a != null
+        ? a.targetMs ~/ 60000
+        : s.ctdp.enabled
+        ? s.ctdp.focusMinutes
+        : s.selected?.minutes ?? 25;
+    final status = s.ctdp.pending != null
+        ? '待判定'
+        : s.ctdp.reservation != null
+        ? '预约中'
+        : a == null
+        ? ''
+        : a.running
+        ? '专注中'
+        : '已暂停';
+    final task = a?.title ?? s.selected?.title ?? '选择学习任务';
+    return Surface(
+      padding: const EdgeInsets.fromLTRB(20, 10, 14, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Builder(
+                  builder: (anchor) => InkWell(
+                    onTap: a == null
+                        ? () => selectTask(anchor, controller, onEditor)
+                        : null,
+                    child: Row(
+                      children: [
+                        Icon(Icons.folder_outlined, size: 20, color: p.ink),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            task,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ),
+                        if (a == null)
+                          Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            color: p.muted,
+                            size: 18,
+                          ),
+                        if (status.isNotEmpty) ...[
+                          const SizedBox(width: 10),
+                          Text(
+                            status,
+                            style: TextStyle(color: p.muted, fontSize: 12),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: '沉浸时钟',
+                onPressed: onClock,
+                icon: Icon(Icons.open_in_full_rounded, size: 18, color: p.ink),
+              ),
+            ],
+          ),
+          if (a != null && a.goal.isNotEmpty)
+            Text(
+              a.goal,
+              key: const ValueKey('clock-active-goal'),
+              style: TextStyle(color: p.muted, fontSize: 13),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, 14, 6, 18),
+            child: Row(
+              children: [
+                Expanded(child: ClockDigits(state: s, size: 65)),
+                const SizedBox(width: 10),
+                FocusToggleButton(
+                  running: a?.running == true,
+                  label: a == null
+                      ? '开始专注'
+                      : a.running
+                      ? '暂停专注'
+                      : '继续专注',
+                  onTap: controller.busy || s.selected == null && a == null
+                      ? null
+                      : () => _toggleFocus(context, controller),
+                  size: 58,
+                ),
+              ],
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      s.countingDown ? '$minutes 分钟倒计时' : '正计时',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w500,
+                        color: p.muted,
+                        fontSize: 12,
+                      ),
+                    ),
+                    if (s.countingDown && a != null) ...[
+                      const SizedBox(height: 8),
+                      LinearProgressIndicator(
+                        value: s.progress,
+                        minHeight: 6,
+                        borderRadius: BorderRadius.circular(4),
+                        color: p.ink,
+                        backgroundColor: p.well,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (a != null) ...[
+                const SizedBox(width: 18),
+                TextButton.icon(
+                  onPressed: controller.busy
+                      ? null
+                      : () => finishFocus(context, controller),
+                  style: TextButton.styleFrom(
+                    backgroundColor: p.well,
+                    foregroundColor: p.ink,
+                  ),
+                  icon: const Icon(Icons.stop_rounded, size: 16),
+                  label: const Text(
+                    '结束并保存',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ClockDigits extends StatelessWidget {
+  final FocusState state;
+  final double size;
+  final bool centered;
+  const ClockDigits({
+    super.key,
+    required this.state,
+    this.size = 58,
+    this.centered = false,
+  });
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label:
+        '${state.countingDown ? '倒计时' : '正计时'} ${clockText(state.clockMs, countdown: state.countingDown)}',
+    child: SizedBox(
+      width: double.infinity,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: centered || size >= 85
+            ? Alignment.center
+            : Alignment.centerLeft,
+        child: Text(
+          clockText(
+            state.clockMs,
+            countdown: state.countingDown,
+          ).replaceFirst(RegExp(r"^00:"), ""),
+          style: TextStyle(
+            fontSize: size,
+            fontWeight: FontWeight.w700,
+            height: 1.1,
+            letterSpacing: -2.4,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _RainMarker extends CustomPainter {
+  const _RainMarker(this.ink);
+  final Color ink;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final brush = Paint()..color = ink;
+    canvas.drawCircle(const Offset(15, 12), 11.5, brush);
+    canvas.drawCircle(const Offset(29, 15), 8.5, brush);
+    canvas.drawRect(const Rect.fromLTRB(15, 14, 29, 23.5), brush);
+    for (final d in const [
+      Offset(13, 28),
+      Offset(21, 31),
+      Offset(29, 28),
+      Offset(15, 36),
+      Offset(27, 36),
+    ]) {
+      canvas.drawCircle(d, 1.6, brush);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RainMarker old) => old.ink != ink;
+}
+
+class FocusScreen extends StatefulWidget {
+  final FocusController controller;
+  final bool compact;
+  final VoidCallback? onToggleControls, onExit;
+  const FocusScreen({
+    super.key,
+    required this.controller,
+    this.compact = false,
+    this.onToggleControls,
+    this.onExit,
+  });
+  @override
+  State<FocusScreen> createState() => _FocusScreenState();
+}
+
+class _FocusScreenState extends State<FocusScreen> {
+  final taskButton = GlobalKey();
+  bool showProgress = true;
+  FocusController get controller => widget.controller;
+
+  void edit([FocusTask? task]) {
+    if (controller.busy) return;
+    if (task != null && controller.state.ctdp.reservation?['taskId'] == task.id)
+      return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => TaskEditor(controller: controller, task: task),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: controller,
+    builder: (context, _) {
+      final c = controller,
+          s = c.state,
+          active = s.active,
+          p = AppColors.of(context);
+      final running = active?.running == true;
+      final pending = s.ctdp.pending != null;
+      final selected = s.selected;
+      final title = active?.title ?? selected?.title ?? '选择学习任务';
+      final goal = active?.goal ?? '';
+      final canEdit = active == null && !pending && !c.busy;
+      final progress = s.countingDown
+          ? s.progress
+          : (s.elapsedMs / (s.settings.goal * 60000)).clamp(0.0, 1.0);
+      final duration = MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 220);
+      void choose() => selectTask(taskButton.currentContext!, c, edit);
+      void switchDial() {
+        c.feedback();
+        setState(() => showProgress = !showProgress);
+      }
+
+      final cloud = active != null && showProgress;
+      final currentTime = clockText(
+        s.clockMs,
+        countdown: s.countingDown,
+      ).replaceFirst(RegExp(r'^00:'), '');
+      final headline = pending
+          ? '等待判定'
+          : goal.isNotEmpty
+          ? goal
+          : active == null
+          ? c.statistics.today == 0
+                ? '开启今日专注'
+                : '今日已专注 ${durationText(c.statistics.today)}'
+          : running
+          ? ''
+          : '已暂停';
+      final header = Row(
+        children: [
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(70, 40),
+              side: BorderSide(color: p.line),
+            ),
+            onPressed: () => c.openStatisticsDate(dayKey(beijingNow())),
+            child: const Tooltip(
+              message: '今日专注记录',
+              child: Icon(Icons.history_rounded, size: 22),
+            ),
+          ),
+          if (active != null && !widget.compact)
+            IconButton(
+              tooltip: '退出沉浸模式',
+              onPressed: widget.onExit ?? () => Navigator.maybePop(context),
+              icon: const Icon(Icons.close_fullscreen_rounded, size: 19),
+            ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton(
+                key: taskButton,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(74, 40),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  side: BorderSide(color: p.line),
+                  disabledForegroundColor: p.ink,
+                ),
+                onPressed: canEdit ? choose : null,
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+      final toggle = FocusToggleButton(
+        size: active == null ? 78 : 60,
+        running: running,
+        label: pending
+            ? '处理判定'
+            : active == null
+            ? '开始专注'
+            : running
+            ? '暂停专注'
+            : '继续专注',
+        onTap: c.busy
+            ? null
+            : () {
+                if (selected == null && active == null && !pending) {
+                  choose();
+                } else {
+                  _toggleFocus(context, c);
+                }
+              },
+      );
+      final buttons = active == null || pending
+          ? toggle
+          : Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              decoration: BoxDecoration(
+                color: p.card,
+                borderRadius: BorderRadius.circular(40),
+                border: Border.all(color: p.line),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton.filledTonal(
+                    tooltip: cloud ? '切换数字时钟' : '切换雨云进度',
+                    style: IconButton.styleFrom(
+                      backgroundColor: p.well,
+                      foregroundColor: p.ink,
+                      minimumSize: const Size(58, 46),
+                    ),
+                    onPressed: switchDial,
+                    icon: Icon(
+                      cloud
+                          ? Icons.schedule_rounded
+                          : Icons.water_drop_outlined,
+                      size: 21,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  toggle,
+                  const SizedBox(width: 8),
+                  IconButton.filledTonal(
+                    tooltip: s.settings.sound ? '关闭完成提醒' : '开启完成提醒',
+                    style: IconButton.styleFrom(
+                      backgroundColor: p.well,
+                      foregroundColor: s.settings.sound ? p.ink : p.muted,
+                      minimumSize: const Size(58, 46),
+                    ),
+                    onPressed: c.busy
+                        ? null
+                        : () => c.command('setting', {
+                            'key': 'sound',
+                            'value': !s.settings.sound,
+                          }),
+                    icon: Icon(
+                      s.settings.sound
+                          ? Icons.music_note_rounded
+                          : Icons.music_off_rounded,
+                      size: 22,
+                    ),
+                  ),
+                ],
+              ),
+            );
+      final label = cloud
+          ? '$currentTime  ·  ${(progress * 100).floor()}%'
+          : (s.countingDown ? '倒计时' : '正计时');
+      final modeEditable =
+          canEdit &&
+          selected != null &&
+          !s.ctdp.enabled &&
+          s.ctdp.reservation == null;
+      final dial = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: active == null ? null : switchDial,
+            child: SizedBox(
+              height: 112,
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: duration,
+                  child: cloud
+                      ? _RainProgress(progress: progress, duration: duration)
+                      : ClockDigits(state: s, size: 82, centered: true),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              minimumSize: const Size(94, 39),
+              backgroundColor: p.well,
+              foregroundColor: p.muted,
+              disabledForegroundColor: p.muted,
+            ),
+            onPressed: modeEditable
+                ? () => edit(selected)
+                : active != null
+                ? switchDial
+                : null,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+                if (modeEditable) ...[
+                  const SizedBox(width: 4),
+                  const Icon(Icons.expand_more_rounded, size: 17),
+                ],
+              ],
+            ),
+          ),
+        ],
+      );
+      return Material(
+        color: p.card,
+        child: SafeArea(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: running ? widget.onToggleControls : null,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 6, 22, 0),
+              child: Column(
+                children: [
+                  header,
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, bounds) {
+                        final height = bounds.maxHeight;
+                        final dialTop =
+                            (height * (widget.compact ? .285 : .325)).clamp(
+                              78.0,
+                              285.0,
+                            );
+                        final bottom = widget.compact
+                            ? (height * .083).clamp(24.0, 84.0)
+                            : 26.0;
+                        return SingleChildScrollView(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minHeight: height),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Column(
+                                  children: [
+                                    SizedBox(
+                                      height: dialTop,
+                                      child: Align(
+                                        alignment: Alignment.topCenter,
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 20,
+                                          ),
+                                          child: headline.isEmpty
+                                              ? null
+                                              : Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 20,
+                                                        vertical: 9,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: p.well,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          21,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    headline,
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    textAlign: TextAlign.center,
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                      color: p.muted,
+                                                    ),
+                                                  ),
+                                                ),
+                                        ),
+                                      ),
+                                    ),
+                                    dial,
+                                    const SizedBox(height: 28),
+                                  ],
+                                ),
+                                Column(
+                                  children: [
+                                    AnimatedSwitcher(
+                                      duration: duration,
+                                      child: buttons,
+                                    ),
+                                    if (active != null &&
+                                        !widget.compact &&
+                                        !pending)
+                                      TextButton.icon(
+                                        onPressed: c.busy
+                                            ? null
+                                            : () => finishFocus(context, c),
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: p.blend(
+                                            0xffbc3434,
+                                            0xffff8989,
+                                          ),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.stop_rounded,
+                                          size: 18,
+                                        ),
+                                        label: const Text('结束并保存'),
+                                      ),
+                                    SizedBox(height: bottom),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _RainProgress extends StatelessWidget {
+  final double progress;
+  final Duration duration;
+  const _RainProgress({required this.progress, required this.duration});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppColors.of(context);
+    return FractionallySizedBox(
+      widthFactor: .87,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: progress),
+        duration: duration,
+        builder: (_, value, __) => LayoutBuilder(
+          builder: (_, bounds) {
+            const marker = 42.0;
+            final position = (bounds.maxWidth * value - marker / 2).clamp(
+              0.0,
+              bounds.maxWidth - marker,
+            );
+            return SizedBox(
+              height: 76,
+              child: Stack(
+                children: [
+                  Positioned(
+                    top: 6,
+                    left: position,
+                    child: CustomPaint(
+                      size: const Size(marker, marker),
+                      painter: _RainMarker(p.ink),
+                    ),
+                  ),
+                  Positioned(
+                    top: 56,
+                    left: 0,
+                    right: 0,
+                    child: LinearProgressIndicator(
+                      borderRadius: BorderRadius.circular(5),
+                      minHeight: 8,
+                      value: value,
+                      color: p.ink,
+                      backgroundColor: p.well,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> selectTask(
+  BuildContext context,
+  FocusController c,
+  void Function([FocusTask?]) onEditor,
+) async {
+  if (c.state.active != null) {
+    c.message('请先结束当前专注，再切换任务');
+    return;
+  }
+  if (!c.state.tasks.any((t) => !t.done)) {
+    onEditor();
+    return;
+  }
+  final current = c.state.selected;
+  final p = AppColors.of(context);
+  final result = await showMenu<({String id, bool edit})>(
+    context: context,
+    semanticLabel: '选择学习任务',
+    positionBuilder: (ctx, _) {
+      final button = context.findRenderObject() as RenderBox;
+      final overlay =
+          Navigator.of(ctx).overlay!.context.findRenderObject() as RenderBox;
+      final origin = button.localToGlobal(
+        Offset(0, button.size.height + 6),
+        ancestor: overlay,
+      );
+      return RelativeRect.fromRect(
+        origin & Size(button.size.width, 0),
+        Offset.zero & overlay.size,
+      );
+    },
+    color: p.card,
+    surfaceTintColor: Colors.transparent,
+    elevation: 6,
+    shadowColor: Colors.black26,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(20),
+      side: BorderSide(color: p.line),
+    ),
+    clipBehavior: Clip.antiAlias,
+    constraints: BoxConstraints.tightFor(
+      width: 200,
+    ).copyWith(maxHeight: MediaQuery.sizeOf(context).height * .5),
+    menuPadding: const EdgeInsets.all(6),
+    items: [
+      for (final t in c.state.tasks.where((t) => !t.done))
+        PopupMenuItem(
+          value: (id: t.id, edit: false),
+          height: 44,
+          padding: EdgeInsets.zero,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 42),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: current?.id == t.id ? p.well : null,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    t.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (current?.id == t.id)
+                  Icon(Icons.check_rounded, size: 18, color: p.ink),
+              ],
+            ),
+          ),
+        ),
+      if (current != null &&
+          !current.done &&
+          c.state.ctdp.reservation?['taskId'] != current.id) ...[
+        const PopupMenuDivider(height: 8),
+        PopupMenuItem(
+          value: (id: current.id, edit: true),
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Text('编辑当前任务', style: TextStyle(color: p.muted, fontSize: 14)),
+        ),
+      ],
+    ],
+  );
+  if (result == null || !context.mounted) return;
+  if (result.edit) {
+    onEditor(current);
+  } else if (current?.id != result.id) {
+    await c.command('select', {'id': result.id});
+  }
+}
+
+class TaskEditor extends StatefulWidget {
+  final FocusController controller;
+  final FocusTask? task;
+  const TaskEditor({super.key, required this.controller, required this.task});
+
+  @override
+  State<TaskEditor> createState() => _TaskEditorState();
+}
+
+class _TaskEditorState extends State<TaskEditor> {
+  final form = GlobalKey<FormState>();
+  late final title = TextEditingController(text: widget.task?.title ?? '');
+  late String mode = widget.task?.mode ?? 'down';
+  late final minutes = TextEditingController(
+    text: '${widget.task?.minutes ?? 25}',
+  );
+  bool saving = false;
+
+  @override
+  void dispose() {
+    title.dispose();
+    minutes.dispose();
+
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (saving || !form.currentState!.validate()) return;
+    final task = widget.task;
+    final total = int.tryParse(minutes.text) ?? task?.minutes ?? 25;
+    setState(() => saving = true);
+    final ok = await widget.controller.command('saveTask', {
+      'id': task?.id ?? '',
+      'title': title.text.trim(),
+      'minutes': total.clamp(1, 720),
+      'mode': mode,
+      'color': task?.color ?? '#087dff',
+      'icon': task?.icon ?? 'book',
+    });
+    if (!mounted) return;
+    if (ok) {
+      Navigator.pop(context);
+      widget.controller.message(task == null ? '任务已创建' : '任务已更新');
+    } else {
+      setState(() => saving = false);
+    }
+  }
+
+  Future<void> _delete() async {
+    FocusScope.of(context).unfocus();
+    final confirmed = await confirmAction(
+      context,
+      title: '删除这个任务？',
+      copy: '已有专注记录会保留在统计中。任务删除后不能撤销。',
+      confirm: '删除任务',
+      danger: true,
+    );
+    if (!mounted || !confirmed) return;
+    final c = widget.controller;
+    if (await c.command('deleteTask', {'id': widget.task!.id})) {
+      if (mounted) Navigator.pop(context);
+      c.message('任务已删除，历史记录已保留');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final creating = widget.task == null;
+    const label = TextStyle(fontSize: 13);
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.only(bottom: 24),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+          child: Form(
+            key: form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SectionTitle(
+                  creating ? '新建学习任务' : '编辑当前任务',
+                  spacing: 6,
+                  trailing: creating
+                      ? const SizedBox(height: 48)
+                      : IconButton(
+                          tooltip: '删除任务',
+                          onPressed: saving ? null : _delete,
+                          icon: Icon(
+                            Icons.delete_outline_rounded,
+                            size: 21,
+                            color: AppColors.of(context).muted,
+                          ),
+                        ),
+                ),
+                const Text('任务名称', style: label),
+                const SizedBox(height: 9),
+                TextFormField(
+                  controller: title,
+                  maxLength: 40,
+                  textInputAction: mode == 'down'
+                      ? TextInputAction.next
+                      : TextInputAction.done,
+                  decoration: const InputDecoration(
+                    hintText: '例如：读完一章书',
+                    counterText: '',
+                  ),
+                  validator: (v) =>
+                      v == null || v.trim().isEmpty ? '请输入任务名称' : null,
+                ),
+                const SizedBox(height: 22),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '开启正计时',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Switch(
+                      value: mode == 'up',
+                      onChanged: saving
+                          ? null
+                          : (up) {
+                              widget.controller.feedback();
+                              setState(() => mode = up ? 'up' : 'down');
+                            },
+                    ),
+                  ],
+                ),
+                if (mode == 'down') ...[
+                  const SizedBox(height: 22),
+                  const Text('倒计时时长（1–720 分钟）', style: label),
+                  const SizedBox(height: 9),
+                  TextFormField(
+                    controller: minutes,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 32,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    validator: (v) {
+                      final n = int.tryParse(v ?? '');
+                      return n == null || n < 1 || n > 720
+                          ? '请输入 1–720 分钟'
+                          : null;
+                    },
+                  ),
+                ],
+                const SizedBox(height: 22),
+                FilledButton(
+                  onPressed: saving ? null : _save,
+                  child: Text(
+                    saving
+                        ? '保存中…'
+                        : creating
+                        ? '创建任务'
+                        : '保存修改',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

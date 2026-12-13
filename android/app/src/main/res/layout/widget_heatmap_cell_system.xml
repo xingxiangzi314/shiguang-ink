@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_cell" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:forceDarkAllowed="false">
+    <FrameLayout android:id="@+id/widget_cell_surface" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_day_normal_system_plain_0">
+        <TextView android:id="@+id/widget_cell_day" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:textSize="7sp" android:includeFontPadding="false" android:importantForAccessibility="no" android:textColor="@color/widget_system_ink" />
+    </FrameLayout>
+</FrameLayout>

@@ -1,0 +1,30 @@
+<resources>
+    <color name="widget_system_title">#000000</color>
+    <color name="widget_system_ink">#191c22</color>
+    <color name="widget_system_muted">#9b9b9b</color>
+    <item type="drawable" name="widget_reference_system">@drawable/widget_reference_light</item>
+    <item type="drawable" name="widget_day_normal_system_plain_0">@drawable/widget_day_normal_light_plain_0</item>
+    <item type="drawable" name="widget_day_normal_system_plain_1">@drawable/widget_day_normal_light_plain_1</item>
+    <item type="drawable" name="widget_day_normal_system_plain_2">@drawable/widget_day_normal_light_plain_2</item>
+    <item type="drawable" name="widget_day_normal_system_plain_3">@drawable/widget_day_normal_light_plain_3</item>
+    <item type="drawable" name="widget_day_normal_system_plain_4">@drawable/widget_day_normal_light_plain_4</item>
+    <item type="drawable" name="widget_day_normal_system_plain_5">@drawable/widget_day_normal_light_plain_5</item>
+    <item type="drawable" name="widget_day_normal_system_today_0">@drawable/widget_day_normal_light_today_0</item>
+    <item type="drawable" name="widget_day_normal_system_today_1">@drawable/widget_day_normal_light_today_1</item>
+    <item type="drawable" name="widget_day_normal_system_today_2">@drawable/widget_day_normal_light_today_2</item>
+    <item type="drawable" name="widget_day_normal_system_today_3">@drawable/widget_day_normal_light_today_3</item>
+    <item type="drawable" name="widget_day_normal_system_today_4">@drawable/widget_day_normal_light_today_4</item>
+    <item type="drawable" name="widget_day_normal_system_today_5">@drawable/widget_day_normal_light_today_5</item>
+    <item type="drawable" name="widget_day_compact_system_plain_0">@drawable/widget_day_compact_light_plain_0</item>
+    <item type="drawable" name="widget_day_compact_system_plain_1">@drawable/widget_day_compact_light_plain_1</item>
+    <item type="drawable" name="widget_day_compact_system_plain_2">@drawable/widget_day_compact_light_plain_2</item>
+    <item type="drawable" name="widget_day_compact_system_plain_3">@drawable/widget_day_compact_light_plain_3</item>
+    <item type="drawable" name="widget_day_compact_system_plain_4">@drawable/widget_day_compact_light_plain_4</item>
+    <item type="drawable" name="widget_day_compact_system_plain_5">@drawable/widget_day_compact_light_plain_5</item>
+    <item type="drawable" name="widget_day_compact_system_today_0">@drawable/widget_day_compact_light_today_0</item>
+    <item type="drawable" name="widget_day_compact_system_today_1">@drawable/widget_day_compact_light_today_1</item>
+    <item type="drawable" name="widget_day_compact_system_today_2">@drawable/widget_day_compact_light_today_2</item>
+    <item type="drawable" name="widget_day_compact_system_today_3">@drawable/widget_day_compact_light_today_3</item>
+    <item type="drawable" name="widget_day_compact_system_today_4">@drawable/widget_day_compact_light_today_4</item>
+    <item type="drawable" name="widget_day_compact_system_today_5">@drawable/widget_day_compact_light_today_5</item>
+</resources>
