@@ -35,13 +35,6 @@ $apkName = "拾光极简-$VersionName-build$buildNumber.apk"
 $apk = Join-Path $versionDirectory $apkName
 $tag = "release/$VersionName-build$buildNumber"
 $manifest = "$apk.json"
-if (!$Rebuild) {
-    if ((Test-Path -LiteralPath $apk) -or (Test-Path -LiteralPath "$apk.idsig")) {
-        throw "已归档的安装包不能覆盖：$apk"
-    }
-    $delivery = Join-Path $PSScriptRoot 'build/delivery'
-    $apk = Join-Path $delivery $apkName
-}
 if (Test-Path -LiteralPath $manifest) { throw "已有构建记录：$manifest" }
 if (!$Rebuild -and !(Test-Path -LiteralPath $archive)) {
     Invoke-ReleaseGit init --quiet --bare $archive
@@ -79,7 +72,6 @@ try {
     $verified = $true
     New-Item -ItemType Directory -Force -Path $versionDirectory | Out-Null
     if (!$Rebuild) {
-        New-Item -ItemType Directory -Force -Path $delivery | Out-Null
         Save-ReleaseSnapshot $archive $tag $commit $environmentInfo $stagedApk $manifest
     }
     Move-Item -LiteralPath "$stagedApk.idsig" -Destination "$apk.idsig"
@@ -88,6 +80,10 @@ try {
     } catch {
         Move-Item -LiteralPath "$apk.idsig" -Destination "$stagedApk.idsig"
         throw
+    }
+    if (!$Rebuild) {
+        try { Remove-PreviousRelease $archive $apk }
+        catch { Write-Warning "未完成旧包清理：$_" }
     }
     Write-Output "APK 已生成：$apk"
     Get-FileHash -LiteralPath $apk -Algorithm SHA256

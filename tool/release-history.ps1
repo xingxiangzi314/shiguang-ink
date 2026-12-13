@@ -57,3 +57,48 @@ function Save-ReleaseSnapshot($Archive, $Tag, $Commit, $EnvironmentInfo, $Signed
     }
     [IO.File]::WriteAllText($Manifest, $metadata, [Text.UTF8Encoding]::new($false))
 }
+
+# Only retire the immediately preceding build of this app and major.minor series.
+function Remove-PreviousRelease($Archive, $Apk) {
+    $current = Get-Item -LiteralPath $Apk
+    if ($current.Name -notmatch '^(拾光(?:极简)?)-(\d+\.\d+)(?:\.\d+)?(?:-[a-z]\d+)?-build(\d+)\.apk$') { return }
+    $app = $Matches[1]
+    $series = [regex]::Escape($Matches[2])
+    $build = [int]$Matches[3]
+    $root = $current.Directory.Parent.FullName
+    $meta = Get-Content -LiteralPath "$Apk.json" -Raw | ConvertFrom-Json
+    $tag = 'release/' + $current.BaseName.Substring($app.Length + 1)
+    if ($meta.tag -ne $tag -or
+        (Invoke-ReleaseGit -C $Archive rev-parse "$tag^{commit}") -ne $meta.commit -or
+        (Get-FileHash -LiteralPath $Apk).Hash -ne $meta.apkSha256 -or
+        (Get-FileHash -LiteralPath "$Apk.idsig").Hash -ne $meta.idsigSha256) {
+        throw 'New release verification failed.'
+    }
+    $prior = Invoke-ReleaseGit -C $Archive tag --list | ForEach-Object {
+        if ($_ -match "^(release|snapshot)/($series(?:\.\d+)?(?:-[a-z]\d+)?)-build(\d+)$") {
+            [pscustomobject]@{Tag=$_; Version=$Matches[2]; Build=[int]$Matches[3]}
+        }
+    } | Sort-Object Build -Descending
+    if ($prior[0].Tag -ne $tag -or $prior.Count -lt 2) { return }
+    $old = $prior[1]
+    if ($old.Build -ge $build) { return }
+    $name = "$app-$($old.Version)-build$($old.Build).apk"
+    $folder = Join-Path $root $old.Version
+    $path = Join-Path $folder $name
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { return }
+    if ((Get-Item -LiteralPath $folder).LinkType -or (Get-Item -LiteralPath $path).LinkType) { return }
+    if ($old.Tag.StartsWith('release/')) {
+        $previous = Invoke-ReleaseGit -C $Archive tag -l $old.Tag '--format=%(contents)' | Out-String | ConvertFrom-Json
+        if ($previous.tag -ne $old.Tag -or (Get-FileHash -LiteralPath "$path.idsig").Hash -ne $previous.idsigSha256) { return }
+        $hash = $previous.apkSha256
+    } else {
+        $csv = Join-Path (Split-Path $Archive) '历史安装包核对.csv'
+        $previous = Import-Csv -LiteralPath $csv | Where-Object { $_.APK -eq $name -and $_.Tag -eq $old.Tag }
+        $hash = $previous.SHA256
+    }
+    if (!$hash -or (Get-FileHash -LiteralPath $path).Hash -ne $hash -or
+        (Invoke-ReleaseGit -C $Archive rev-parse "$($old.Tag)^{commit}") -ne $previous.commit) { return }
+    Remove-Item -LiteralPath $path
+    if (Test-Path -LiteralPath "$path.idsig" -PathType Leaf) { Remove-Item -LiteralPath "$path.idsig" }
+    Write-Output "已清理上一构建：$name"
+}
