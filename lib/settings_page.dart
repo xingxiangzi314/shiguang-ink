@@ -82,6 +82,17 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               _row(
                 context,
+                Icons.brightness_2_outlined,
+                'OLED 纯黑模式',
+                '沉浸计时时使用纯黑背景',
+                toggled: settings.oled,
+                onTap: () => controller.command('setting', {
+                  'key': 'oled',
+                  'value': !settings.oled,
+                }),
+              ),
+              _row(
+                context,
                 Icons.wb_sunny_outlined,
                 '屏幕常亮',
                 '仅在前台专注计时期间保持亮屏',

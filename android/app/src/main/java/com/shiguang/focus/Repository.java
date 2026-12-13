@@ -26,6 +26,7 @@ public final class Repository {
     private long widgetDataRevision;
     private static final long MAX_UP = 24L * 60 * 60 * 1000;
     private static final List<String> TASK_ICONS = Arrays.asList("book", "read", "language", "code", "pen", "coffee");
+    private static final List<String> DIALS = Arrays.asList("digits", "rain", "flip", "sand", "breath", "minimal", "plant");
     private static final List<String> THEMES = Arrays.asList("light", "dark", "system");
 
     private Repository(Context c) {
@@ -36,8 +37,10 @@ public final class Repository {
             if (!state.has("ctdp")) { state.put("ctdp", Ctdp.defaults(System.currentTimeMillis())); save(); }
             if (Ctdp.normalizeRules(state)) save();
             JSONObject preferences = settings();
-            boolean needsSettingsMigration = !preferences.has("hapticsEnabled") || preferences.has("haptics") || preferences.has("hapticStrength") || !preferences.has("promptFocusGoal");
+            boolean needsSettingsMigration = !preferences.has("dial") || !preferences.has("oled") || !preferences.has("hapticsEnabled") || preferences.has("haptics") || preferences.has("hapticStrength") || !preferences.has("promptFocusGoal");
             if (needsSettingsMigration) {
+                if (!preferences.has("dial")) preferences.put("dial", "rain");
+                if (!preferences.has("oled")) preferences.put("oled", false);
                 preferences.put("hapticsEnabled", feedbackEnabled(preferences));
                 preferences.remove("haptics");
                 preferences.remove("hapticStrength");
@@ -58,7 +61,7 @@ public final class Repository {
     private int bootCount() { return Settings.Global.getInt(ctx.getContentResolver(), "boot_count", -1); }
     private static JSONObject object(String value) { try {return new JSONObject(value);}catch(Exception e){throw new IllegalStateException(e);} }
     private static JSONObject defaultsBase() {
-        return object("{\"schemaVersion\":1,\"selectedTaskId\":\"learn\",\"active\":null,\"sessions\":[],\"settings\":{\"goal\":120,\"theme\":\"system\",\"sound\":true,\"hapticsEnabled\":true,\"keepAwake\":false,\"promptFocusGoal\":false},\"tasks\":[{\"id\":\"learn\",\"title\":\"深度学习\",\"color\":\"#087dff\",\"icon\":\"book\",\"mode\":\"down\",\"minutes\":25,\"done\":false},{\"id\":\"read\",\"title\":\"阅读与思考\",\"color\":\"#8b70e8\",\"icon\":\"read\",\"mode\":\"up\",\"minutes\":25,\"done\":false},{\"id\":\"english\",\"title\":\"英语练习\",\"color\":\"#ed9b45\",\"icon\":\"language\",\"mode\":\"down\",\"minutes\":30,\"done\":false}]}");
+        return object("{\"schemaVersion\":1,\"selectedTaskId\":\"learn\",\"active\":null,\"sessions\":[],\"settings\":{\"goal\":120,\"dial\":\"rain\",\"oled\":false,\"theme\":\"system\",\"sound\":true,\"hapticsEnabled\":true,\"keepAwake\":false,\"promptFocusGoal\":false},\"tasks\":[{\"id\":\"learn\",\"title\":\"深度学习\",\"color\":\"#087dff\",\"icon\":\"book\",\"mode\":\"down\",\"minutes\":25,\"done\":false},{\"id\":\"read\",\"title\":\"阅读与思考\",\"color\":\"#8b70e8\",\"icon\":\"read\",\"mode\":\"up\",\"minutes\":25,\"done\":false},{\"id\":\"english\",\"title\":\"英语练习\",\"color\":\"#ed9b45\",\"icon\":\"language\",\"mode\":\"down\",\"minutes\":30,\"done\":false}]}");
     }
     private static JSONObject defaults() {
         try { return defaultsBase().put("ctdp", Ctdp.defaults(System.currentTimeMillis())); }
@@ -442,6 +445,7 @@ public final class Repository {
                 case "setting": {
                     String key = p.getString("key");require(settings().has(key), "未知设置");
                     if ("goal".equals(key)) {double v = p.optDouble("value");require(v == Math.floor(v) && v >= 5 && v <= 1440, "每日目标为 5–1440 分钟");}
+                    else if ("dial".equals(key)) require(DIALS.contains(p.opt("value")), "时钟样式无效");
                     else if ("theme".equals(key)) require(THEMES.contains(p.opt("value")), "主题无效");
                     else require(p.get("value") instanceof Boolean, "设置值无效");
                     settings().put(key, p.get("value")); break;
@@ -524,6 +528,8 @@ public final class Repository {
         JSONObject cfg = raw.getJSONObject("settings");double goal = cfg.optDouble("goal");require(goal == Math.floor(goal) && goal >= 5 && goal <= 1440 && THEMES.contains(cfg.opt("theme")), "备份设置无效");
         JSONObject cleanSettings = new JSONObject().put("goal", (int) goal).put("theme", cfg.getString("theme")).put("sound", cfg.optBoolean("sound", true)).put("hapticsEnabled", feedbackEnabled(cfg)).put("keepAwake", cfg.optBoolean("keepAwake"));
         require(!cfg.has("promptFocusGoal") || cfg.opt("promptFocusGoal") instanceof Boolean, "备份目标开关无效");
+        cleanSettings.put("dial", DIALS.contains(cfg.opt("dial")) ? cfg.getString("dial") : "rain");
+        cleanSettings.put("oled", cfg.optBoolean("oled", false));
         cleanSettings.put("promptFocusGoal", cfg.optBoolean("promptFocusGoal"));
         require(!raw.has("ctdp") || raw.optJSONObject("ctdp") != null, "CTDP 备份格式无效");
         JSONObject protocol = Ctdp.validated(raw.optJSONObject("ctdp"), System.currentTimeMillis());

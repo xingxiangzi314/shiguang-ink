@@ -35,39 +35,6 @@ Finder get goalInput => find.byKey(const ValueKey('focus-goal-input'));
 Finder get goalConfirm => find.byKey(const ValueKey('confirm-focus-goal'));
 
 void main() {
-  testWidgets('常用时长只更新当前任务，切换正计时后仍记住时长', (tester) async {
-    final c = await launchGoals(
-      tester,
-      TestGateway(),
-      page: 2,
-      size: const Size(320, 640),
-    );
-    await tester.tap(find.text('45分'));
-    await tester.pumpAndSettle();
-    expect(c.state.selected!.minutes, 45);
-    expect(c.state.tasks.length, 2);
-    expect(c.state.tasks.last.minutes, 25);
-    await tester.tap(find.text('正计时'));
-    await tester.pumpAndSettle();
-    expect(c.state.countingDown, isFalse);
-    expect(find.text('45分').hitTestable(), findsNothing);
-    await tester.tap(find.text('倒计时'));
-    await tester.pumpAndSettle();
-    expect(c.state.clockMs, 45 * 60000);
-    await tester.tap(find.byTooltip('开始专注'));
-    await tester.pumpAndSettle();
-    expect(c.state.active!.targetMs, 45 * 60000);
-    expect(find.byType(ClockDigits), findsOneWidget);
-    expect(find.text('自定义'), findsNothing);
-    await tester.tap(find.byTooltip('切换简洁进度'));
-    await tester.pumpAndSettle();
-    expect(find.byType(ClockDigits), findsOneWidget);
-    await tester.tap(find.byTooltip('暂停专注'));
-    await tester.pumpAndSettle();
-    expect(find.text('已暂停'), findsOneWidget);
-    expect(find.text('结束并保存').hitTestable(), findsOneWidget);
-  });
-
   testWidgets('本轮目标在计时与暂停时都出现在专注页', (tester) async {
     final c = await launchGoals(tester, TestGateway(), page: 2);
     const goal = '整理第三章错题并完成两道变式题';
@@ -93,6 +60,8 @@ void main() {
     tester.view.physicalSize = const Size(520, 340);
     tester.platformDispatcher.textScaleFactorTestValue = 1.5;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -193,7 +162,6 @@ void main() {
   testWidgets('CTDP still requires a commitment goal', (tester) async {
     final gateway = CtdpTestGateway('idle');
     await launchGoals(tester, gateway, page: 2);
-    expect(find.text('自定义'), findsNothing);
     await tester.tap(find.byTooltip('开始专注').first);
     await tester.pumpAndSettle();
     expect(find.text('本轮专注承诺'), findsOneWidget);

@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'controller.dart';
 import 'dock_selection.dart';
 import 'motion.dart';
+import 'models.dart';
 import 'plans_page.dart';
 import 'settings_page.dart';
 import 'stats_page.dart';
@@ -168,11 +169,56 @@ class _Home extends StatefulWidget {
 
 class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
   late int page = widget.initialPage;
-  bool controlsVisible = false;
-  bool get immersive =>
+  Timer? _hideTimer;
+  bool immersive = false;
+  bool accessible = false;
+  bool get _canHide =>
       page == 2 &&
       widget.controller.state.active?.running == true &&
-      !controlsVisible;
+      widget.controller.state.ctdp.pending == null &&
+      !accessible;
+  void _systemBars(bool hide) {
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        hide ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      ),
+    );
+  }
+
+  void _scheduleHide() {
+    _hideTimer?.cancel();
+    _hideTimer = null;
+    if (!_canHide || immersive) return;
+    _hideTimer = Timer(const Duration(seconds: 3), () {
+      _hideTimer = null;
+      if (!mounted || !_canHide) return;
+      if (ModalRoute.of(context)?.isCurrent != true || widget.controller.busy) {
+        _scheduleHide();
+        return;
+      }
+      setState(() => immersive = true);
+      _systemBars(true);
+    });
+  }
+
+  void _reveal() {
+    if (immersive) {
+      setState(() => immersive = false);
+      _systemBars(false);
+    }
+    _scheduleHide();
+  }
+
+  void _syncImmersion() {
+    if (!_canHide) {
+      _hideTimer?.cancel();
+      _hideTimer = null;
+      if (immersive) _systemBars(false);
+      immersive = false;
+    } else if (_hideTimer == null && !immersive) {
+      _scheduleHide();
+    }
+  }
 
   int handledStatisticsRequest = -1;
   void _readStatisticsRequest() {
@@ -192,9 +238,8 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
   @override
   void didUpdateWidget(_Home oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.controller.state.active?.running != true)
-      controlsVisible = false;
     _readStatisticsRequest();
+    _syncImmersion();
   }
 
   final scrolls = List.generate(
@@ -213,7 +258,9 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    accessible = MediaQuery.accessibleNavigationOf(context);
     reduced = MediaQuery.disableAnimationsOf(context);
+    _syncImmersion();
     if (reduced && animation.isAnimating) animation.value = 1;
   }
 
@@ -240,7 +287,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
     }
     if (startingWeights![next] == 0) offsets[next] = next > page ? 6 : -6;
     page = next;
-    controlsVisible = false;
+    _syncImmersion();
     if (reduced || !widget.controller.loaded) {
       animation.value = 1;
     } else {
@@ -250,6 +297,8 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    _hideTimer?.cancel();
+    if (immersive) _systemBars(false);
     for (final scroll in scrolls) {
       scroll.dispose();
     }
@@ -295,9 +344,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
         active: page == 2,
         builder: () => FocusScreen(
           controller: c,
-          compact: immersive,
-          onToggleControls: () =>
-              setState(() => controlsVisible = !controlsVisible),
+          onToggleControls: _scheduleHide,
           onExit: () => select(1),
         ),
       ),
@@ -365,7 +412,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (immersive)
-          setState(() => controlsVisible = true);
+          _reveal();
         else if (page != 1)
           select(1);
         else
@@ -382,58 +429,79 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
               : Brightness.dark,
         ),
         // Match the safe areas and dock surround to the composited page color.
-        child: AnimatedBuilder(
-          animation: animation,
-          builder: (_, child) => ColoredBox(
-            key: const ValueKey('home-backdrop'),
-            color: Color.lerp(p.background, p.card, _focusWeight)!,
-            child: child,
-          ),
-          child: Scaffold(
-            backgroundColor: Colors.transparent,
-            extendBody: false,
-            body: SafeArea(
-              bottom: false,
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 680),
-                  child: c.loaded ? _pages(c) : _loading(c),
-                ),
-              ),
-            ),
-            bottomNavigationBar: c.loaded
-                ? TweenAnimationBuilder<double>(
-                    tween: Tween(end: immersive ? 0 : 1),
-                    duration: reduced ? Duration.zero : focusSelectionTime,
-                    curve: focusEaseOut,
-                    builder: (_, value, child) => value == 0
-                        ? const SizedBox.shrink()
-                        : ClipRect(
-                            child: Align(
-                              alignment: Alignment.topCenter,
-                              heightFactor: value,
-                              child: IgnorePointer(
-                                ignoring: immersive,
-                                child: Opacity(opacity: value, child: child),
-                              ),
+        child: Listener(
+          onPointerDown: (_) => _hideTimer?.cancel(),
+          onPointerUp: (_) => _scheduleHide(),
+          onPointerCancel: (_) => _scheduleHide(),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              IgnorePointer(
+                ignoring: immersive,
+                child: ExcludeSemantics(
+                  excluding: immersive,
+                  child: TickerMode(
+                    enabled: !immersive,
+                    child: AnimatedBuilder(
+                      animation: animation,
+                      builder: (_, child) => ColoredBox(
+                        key: const ValueKey('home-backdrop'),
+                        color: Color.lerp(p.background, p.card, _focusWeight)!,
+                        child: child,
+                      ),
+                      child: Scaffold(
+                        backgroundColor: Colors.transparent,
+                        extendBody: false,
+                        body: SafeArea(
+                          bottom: false,
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 680),
+                              child: c.loaded ? _pages(c) : _loading(c),
                             ),
                           ),
-                    child: SafeArea(
-                      top: false,
-                      minimum: const EdgeInsets.fromLTRB(18, 10, 18, 10),
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Center(
-                          heightFactor: 1,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 644),
-                            child: _navigation(p),
-                          ),
                         ),
+                        bottomNavigationBar: c.loaded
+                            ? SafeArea(
+                                top: false,
+                                minimum: const EdgeInsets.fromLTRB(
+                                  18,
+                                  10,
+                                  18,
+                                  10,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Center(
+                                    heightFactor: 1,
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 644,
+                                      ),
+                                      child: _navigation(p),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : null,
                       ),
                     ),
-                  )
-                : null,
+                  ),
+                ),
+              ),
+              AnimatedSwitcher(
+                duration: reduced
+                    ? Duration.zero
+                    : const Duration(milliseconds: 320),
+                layoutBuilder: (child, previous) => Stack(
+                  fit: StackFit.expand,
+                  children: [...previous, ?child],
+                ),
+                child: immersive
+                    ? _DeskClock(state: c.state, onTap: _reveal)
+                    : null,
+              ),
+            ],
           ),
         ),
       ),
@@ -518,4 +586,43 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
       ),
     ),
   );
+}
+
+class _DeskClock extends StatelessWidget {
+  final FocusState state;
+  final VoidCallback onTap;
+  const _DeskClock({required this.state, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppColors.of(context);
+    final minute = state.elapsedMs ~/ 60000;
+    // Move the whole dial a few logical pixels each minute, including static artwork.
+    final shift = Offset(
+      ((minute * 5 + 6) % 13 - 6).toDouble(),
+      ((minute * 3 + 5) % 11 - 5).toDouble(),
+    );
+    return GestureDetector(
+      key: const ValueKey('desk-clock'),
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Material(
+        color: state.settings.oled ? Colors.black : p.card,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: TweenAnimationBuilder<Offset>(
+              tween: Tween(end: shift),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(seconds: 2),
+              builder: (_, offset, child) =>
+                  Transform.translate(offset: offset, child: child),
+              child: FocusDial(state: state, full: true),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/material.dart' show IconData, Icons;
 import 'ctdp_models.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -117,11 +118,29 @@ class ActiveFocus {
   );
 }
 
+enum DialStyle {
+  digits('数字时钟', Icons.schedule_rounded),
+  rain('雨云进度', Icons.cloud_outlined),
+  flip('翻页时钟', Icons.view_week_outlined),
+  sand('沙漏时钟', Icons.hourglass_bottom_rounded),
+  breath('呼吸圆环', Icons.radio_button_unchecked),
+  minimal('极简数字', Icons.numbers_rounded),
+  plant('植物生长', Icons.eco_outlined);
+
+  final String label;
+  final IconData icon;
+  const DialStyle(this.label, this.icon);
+}
+
 class FocusSettings {
+  final DialStyle dial;
+  final bool oled;
   final int goal;
   final String theme;
   final bool sound, hapticsEnabled, keepAwake, promptFocusGoal;
   const FocusSettings({
+    this.dial = DialStyle.rain,
+    this.oled = false,
     this.goal = 120,
     this.theme = 'system',
     this.sound = true,
@@ -132,6 +151,11 @@ class FocusSettings {
   factory FocusSettings.fromJson(Json j) => FocusSettings(
     goal: number(j['goal']),
     theme: j['theme'] as String? ?? 'system',
+    dial: DialStyle.values.firstWhere(
+      (v) => v.name == j['dial'],
+      orElse: () => DialStyle.rain,
+    ),
+    oled: j['oled'] == true,
     sound: j['sound'] != false,
     hapticsEnabled: (j['hapticsEnabled'] ?? j['haptics']) != false,
     keepAwake: j['keepAwake'] == true,

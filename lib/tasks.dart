@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -9,6 +10,8 @@ import 'statistics.dart';
 
 import 'focus_goal_dialog.dart';
 import 'ui.dart';
+
+part 'focus_dials.dart';
 
 Future<void> toggleFocus(
   BuildContext context,
@@ -575,7 +578,8 @@ class FocusScreen extends StatefulWidget {
 
 class _FocusScreenState extends State<FocusScreen> {
   final taskButton = GlobalKey();
-  bool showProgress = true;
+  final styleMenu = GlobalKey<PopupMenuButtonState<DialStyle>>();
+
   FocusController get controller => widget.controller;
 
   void edit([FocusTask? task]) {
@@ -604,46 +608,33 @@ class _FocusScreenState extends State<FocusScreen> {
       final title = active?.title ?? selected?.title ?? '选择学习任务';
       final goal = active?.goal ?? '';
       final canEdit = active == null && !pending && !c.busy;
-      final progress = s.focusProgress;
+
       final duration = MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 220);
       void choose() => selectTask(taskButton.currentContext!, c, edit);
+      final style = s.settings.dial;
+      final cloud = active != null && style == DialStyle.rain;
       void switchDial() {
-        c.feedback();
-        setState(() => showProgress = !showProgress);
+        if (!c.busy)
+          c.command('setting', {
+            'key': 'dial',
+            'value': cloud ? 'digits' : 'rain',
+          });
       }
 
-      final cloud = active != null && showProgress;
-      final editable =
-          active == null &&
-          !pending &&
-          selected != null &&
-          !s.ctdp.enabled &&
-          s.ctdp.reservation == null;
-      final mode = s.countingDown ? '倒计时' : '正计时';
-      final caption = pending
+      final custom = style != DialStyle.rain && style != DialStyle.digits;
+      final headline = pending
           ? '等待判定'
+          : goal.isNotEmpty
+          ? goal
           : active == null
-          ? '今日已专注 ${durationText(c.statistics.today)}'
-          : !running
-          ? '已暂停'
-          : mode;
-      void setTimer(String type, int minutes) {
-        if (!editable ||
-            c.busy ||
-            (selected.mode == type && selected.minutes == minutes))
-          return;
-        c.command('saveTask', {
-          'id': selected.id,
-          'title': selected.title,
-          'icon': selected.icon,
-          'color': selected.color,
-          'mode': type,
-          'minutes': minutes,
-        });
-      }
-
+          ? c.statistics.today == 0
+                ? '开启今日专注'
+                : '今日已专注 ${durationText(c.statistics.today)}'
+          : running
+          ? ''
+          : '已暂停';
       final header = Row(
         children: [
           OutlinedButton(
@@ -656,6 +647,39 @@ class _FocusScreenState extends State<FocusScreen> {
               message: '今日专注记录',
               child: Icon(Icons.history_rounded, size: 22),
             ),
+          ),
+          const SizedBox(width: 4),
+          PopupMenuButton<DialStyle>(
+            key: styleMenu,
+            tooltip: '时钟样式',
+            icon: Icon(style.icon, size: 22),
+            initialValue: style,
+            position: PopupMenuPosition.under,
+            color: p.card,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            onSelected: (value) {
+              if (value != style)
+                c.command('setting', {'key': 'dial', 'value': value.name});
+            },
+            itemBuilder: (_) => [
+              for (final v in DialStyle.values)
+                PopupMenuItem(
+                  value: v,
+                  child: Row(
+                    children: [
+                      Icon(v.icon, size: 20, color: p.ink),
+                      const SizedBox(width: 12),
+                      Text(v.label),
+                      const Spacer(),
+                      if (v == style)
+                        Icon(Icons.check_rounded, size: 18, color: p.ink),
+                    ],
+                  ),
+                ),
+            ],
           ),
           if (active != null && !widget.compact)
             IconButton(
@@ -676,21 +700,10 @@ class _FocusScreenState extends State<FocusScreen> {
                   disabledForegroundColor: p.ink,
                 ),
                 onPressed: canEdit ? choose : null,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    if (active == null && !pending) ...[
-                      const SizedBox(width: 5),
-                      const Icon(Icons.keyboard_arrow_down_rounded, size: 17),
-                    ],
-                  ],
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ),
@@ -730,16 +743,24 @@ class _FocusScreenState extends State<FocusScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton.filledTonal(
-                    tooltip: cloud ? '切换简洁进度' : '切换雨云进度',
+                    tooltip: custom
+                        ? '更换表盘'
+                        : cloud
+                        ? '切换数字时钟'
+                        : '切换雨云进度',
                     style: IconButton.styleFrom(
                       backgroundColor: p.well,
                       foregroundColor: p.ink,
                       minimumSize: const Size(58, 46),
                     ),
-                    onPressed: switchDial,
+                    onPressed: custom
+                        ? () => styleMenu.currentState?.showButtonMenu()
+                        : switchDial,
                     icon: Icon(
-                      cloud
-                          ? Icons.horizontal_rule_rounded
+                      custom
+                          ? Icons.tune_rounded
+                          : cloud
+                          ? Icons.schedule_rounded
                           : Icons.water_drop_outlined,
                       size: 21,
                     ),
@@ -770,122 +791,67 @@ class _FocusScreenState extends State<FocusScreen> {
                 ],
               ),
             );
+      final label = cloud
+          ? '${clockText(s.clockMs, countdown: s.countingDown).replaceFirst(RegExp(r"^00:"), "")}  ·  ${(s.focusProgress * 100).floor()}%'
+          : (s.countingDown ? '倒计时' : '正计时');
+      final modeEditable =
+          canEdit &&
+          selected != null &&
+          !s.ctdp.enabled &&
+          s.ctdp.reservation == null;
       final dial = Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (active != null && (goal.isNotEmpty || widget.compact)) ...[
-            Tooltip(
-              message: goal.isEmpty ? title : goal,
-              child: Text(
-                goal.isEmpty ? title : goal,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w600,
-                  color: p.ink,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          Text(
-            caption,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: p.muted,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 12),
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: active != null
-                ? switchDial
-                : editable && s.countingDown && !c.busy
-                ? () => edit(selected)
-                : null,
-            child: ClockDigits(
-              state: s,
-              size: active == null ? 86 : 92,
-              centered: true,
-            ),
-          ),
-          const SizedBox(height: 20),
-          if (active != null) ...[
-            AnimatedSwitcher(
-              duration: duration,
-              child: cloud
-                  ? _RainProgress(
-                      progress: progress,
-                      duration: running ? duration : Duration.zero,
-                    )
-                  : SizedBox(
-                      height: 76,
-                      child: Center(
-                        child: FractionallySizedBox(
-                          widthFactor: .7,
-                          child: LinearProgressIndicator(
-                            value: progress,
-                            minHeight: 4,
-                            borderRadius: BorderRadius.circular(4),
-                            color: p.ink,
-                            backgroundColor: p.well,
-                          ),
-                        ),
-                      ),
-                    ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              s.countingDown
-                  ? '已完成 ${(progress * 100).floor()}%  ·  共 ${durationText(active.targetMs)}'
-                  : '本轮时长占每日目标 ${(s.elapsedMs * 100 ~/ (s.settings.goal * 60000))}%',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: p.muted, fontSize: 13),
-            ),
-          ] else if (editable) ...[
-            SizedBox(
-              width: 204,
-              child: ChoiceBar<String>(
-                values: const ['up', 'down'],
-                selected: selected.mode,
-                label: (v) => v == 'up' ? '正计时' : '倒计时',
-                verticalPadding: 9,
-                enableFeedback: false,
-                onChanged: c.busy ? null : (v) => setTimer(v, selected.minutes),
-              ),
-            ),
-            const SizedBox(height: 16),
-            AnimatedOpacity(
-              opacity: s.countingDown ? 1 : 0,
-              duration: duration,
-              child: IgnorePointer(
-                ignoring: !s.countingDown,
-                child: ExcludeSemantics(
-                  excluding: !s.countingDown,
-                  child: _DurationPresets(
-                    minutes: selected.minutes,
-                    onPick: c.busy
-                        ? null
-                        : (minutes) {
-                            if (minutes == null) {
-                              edit(selected);
-                            } else {
-                              setTimer('down', minutes);
-                            }
-                          },
-                  ),
+            onTap: active == null || custom ? null : switchDial,
+            child: SizedBox(
+              height: custom ? 218 : 112,
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: duration,
+                  child: custom
+                      ? FocusDial(state: s, key: ValueKey(style))
+                      : cloud
+                      ? _RainProgress(
+                          progress: s.focusProgress,
+                          duration: duration,
+                        )
+                      : ClockDigits(state: s, size: 82, centered: true),
                 ),
               ),
             ),
-          ] else if (!pending)
-            Text(
-              selected == null ? '请选择学习任务' : 'CTDP  ·  $mode',
-              style: TextStyle(color: p.muted),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              minimumSize: const Size(94, 39),
+              backgroundColor: p.well,
+              foregroundColor: p.muted,
+              disabledForegroundColor: p.muted,
             ),
+            onPressed: modeEditable
+                ? () => edit(selected)
+                : active != null && !custom
+                ? switchDial
+                : null,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+                if (modeEditable) ...[
+                  const SizedBox(width: 4),
+                  const Icon(Icons.expand_more_rounded, size: 17),
+                ],
+              ],
+            ),
+          ),
         ],
       );
       return Material(
@@ -898,20 +864,15 @@ class _FocusScreenState extends State<FocusScreen> {
               padding: const EdgeInsets.fromLTRB(22, 6, 22, 0),
               child: Column(
                 children: [
-                  IgnorePointer(
-                    ignoring: widget.compact,
-                    child: AnimatedOpacity(
-                      duration: duration,
-                      opacity: widget.compact ? 0 : 1,
-                      child: header,
-                    ),
-                  ),
+                  header,
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, bounds) {
                         final height = bounds.maxHeight;
-                        final dialTop = (height * (widget.compact ? .22 : .18))
-                            .clamp(12.0, 180.0);
+                        final dialTop = (height * (custom ? .18 : .325)).clamp(
+                          78.0,
+                          285.0,
+                        );
                         final bottom = widget.compact
                             ? (height * .083).clamp(24.0, 84.0)
                             : 26.0;
@@ -923,7 +884,46 @@ class _FocusScreenState extends State<FocusScreen> {
                               children: [
                                 Column(
                                   children: [
-                                    SizedBox(height: dialTop),
+                                    SizedBox(
+                                      height: dialTop,
+                                      child: Align(
+                                        alignment: Alignment.topCenter,
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 20,
+                                          ),
+                                          child: headline.isEmpty
+                                              ? null
+                                              : Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 20,
+                                                        vertical: 9,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: p.well,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          21,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    headline,
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    textAlign: TextAlign.center,
+                                                    style: TextStyle(
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                      color: p.muted,
+                                                    ),
+                                                  ),
+                                                ),
+                                        ),
+                                      ),
+                                    ),
                                     dial,
                                     const SizedBox(height: 28),
                                   ],
@@ -973,52 +973,15 @@ class _FocusScreenState extends State<FocusScreen> {
   );
 }
 
-class _DurationPresets extends StatelessWidget {
-  static const presets = [15, 25, 45, 60];
-  final int minutes;
-  final ValueChanged<int?>? onPick;
-  const _DurationPresets({required this.minutes, required this.onPick});
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppColors.of(context);
-    Widget option(int? value) {
-      final chosen = value == null
-          ? !presets.contains(minutes)
-          : minutes == value;
-      return Semantics(
-        selected: chosen,
-        child: TextButton(
-          style: TextButton.styleFrom(
-            minimumSize: const Size(48, 40),
-            padding: const EdgeInsets.symmetric(horizontal: 11),
-            foregroundColor: chosen ? p.ink : p.muted,
-            backgroundColor: chosen ? p.well : null,
-          ),
-          onPressed: onPick == null ? null : () => onPick!(value),
-          child: Text(
-            value == null ? '自定义' : '${value}分',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: chosen ? FontWeight.w700 : FontWeight.w500,
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: 4,
-      children: [for (final value in presets) option(value), option(null)],
-    );
-  }
-}
-
 class _RainProgress extends StatelessWidget {
   final double progress;
   final Duration duration;
-  const _RainProgress({required this.progress, required this.duration});
+  final Color? ink;
+  const _RainProgress({
+    required this.progress,
+    required this.duration,
+    this.ink,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1044,7 +1007,7 @@ class _RainProgress extends StatelessWidget {
                     left: position,
                     child: CustomPaint(
                       size: const Size(marker, marker),
-                      painter: _RainMarker(p.ink),
+                      painter: _RainMarker(ink ?? p.ink),
                     ),
                   ),
                   Positioned(
@@ -1055,8 +1018,8 @@ class _RainProgress extends StatelessWidget {
                       borderRadius: BorderRadius.circular(5),
                       minHeight: 8,
                       value: value,
-                      color: p.ink,
-                      backgroundColor: p.well,
+                      color: ink ?? p.ink,
+                      backgroundColor: ink?.withValues(alpha: .12) ?? p.well,
                     ),
                   ),
                 ],

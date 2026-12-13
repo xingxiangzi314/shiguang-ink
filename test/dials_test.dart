@@ -1,0 +1,96 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shiguang_focus/models.dart';
+import 'package:shiguang_focus/tasks.dart';
+import 'focus_goal_test.dart' show launchGoals;
+import 'test_gateway.dart';
+
+void main() {
+  test('旧备份和未知样式回退到雨云', () {
+    expect(
+      FocusSettings.fromJson({'goal': 120, 'theme': 'light'}).dial,
+      DialStyle.rain,
+    );
+    expect(
+      FocusSettings.fromJson({
+        'goal': 120,
+        'theme': 'light',
+        'dial': 'other',
+      }).oled,
+      isFalse,
+    );
+  });
+  testWidgets('计时 3 秒进入纯黑，轻触唤回，暂停不会自动隐藏', (tester) async {
+    final g = TestGateway();
+    g.data['settings']['oled'] = true;
+    final c = await launchGoals(tester, g, page: 2);
+    final desk = find.byKey(const ValueKey('desk-clock'));
+    await tester.tap(find.byTooltip('时钟样式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('极简数字'));
+    await tester.pumpAndSettle();
+    expect(c.state.settings.dial, DialStyle.minimal);
+    await tester.tap(find.byTooltip('开始专注'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(desk, findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(desk, findsOneWidget);
+    expect(
+      tester
+          .widget<Material>(
+            find.descendant(of: desk, matching: find.byType(Material)).first,
+          )
+          .color,
+      Colors.black,
+    );
+    expect(find.byTooltip('暂停专注').hitTestable(), findsNothing);
+    expect(
+      find.descendant(of: desk, matching: find.byType(Text)),
+      findsOneWidget,
+    );
+    await tester.tap(desk);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('暂停专注'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    expect(desk, findsNothing);
+    expect(c.state.active!.running, isFalse);
+  });
+  testWidgets('全部表盘支持横竖屏、跨小时和长时间数字偏移', (tester) async {
+    final g = TestGateway();
+    final c = await launchGoals(tester, g, page: 2);
+    await c.command('start', {'id': 'read'});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 400));
+    final desk = find.byKey(const ValueKey('desk-clock'));
+    for (final style in DialStyle.values) {
+      await c.command('setting', {'key': 'dial', 'value': style.name});
+      for (final size in [const Size(320, 640), const Size(740, 320)]) {
+        tester.view.physicalSize = size;
+        g.data['elapsedMs'] = 3599000;
+        await c.reload();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 3));
+        final dial = find.descendant(
+          of: desk,
+          matching: find.byType(FocusDial),
+        );
+        final start = tester.getCenter(dial);
+        g.data['elapsedMs'] = 3600000;
+        await c.reload();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump(const Duration(seconds: 3));
+        final delta = (tester.getCenter(dial) - start).distance;
+        expect(delta, inExclusiveRange(0, 15));
+        expect(tester.takeException(), isNull);
+      }
+    }
+    await c.command('finish');
+    await tester.pumpAndSettle();
+    expect(desk, findsNothing);
+  });
+}
