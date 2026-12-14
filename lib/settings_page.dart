@@ -277,7 +277,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-const _appVersion = '2.4-a2';
+const _appVersion = '2.4-a3';
 
 class _TimerPreferences extends StatelessWidget {
   const _TimerPreferences({required this.controller});

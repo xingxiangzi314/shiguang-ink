@@ -55,7 +55,12 @@ $verified = $false
 try {
     Run-Checked $flutter @('pub','get','--offline')
     Run-Checked $flutter @('analyze','--no-pub')
-    Run-Checked $flutter @('test','--no-pub')
+    $testRunner = Join-Path $PSScriptRoot '..\Test-Shiguang.ps1'
+    if ($env:SHIGUANG_BUILD_ROOT -and (Test-Path -LiteralPath $testRunner)) {
+        & $testRunner -Project ink
+    } else {
+        Run-Checked $flutter @('test','--no-pub')
+    }
     foreach ($check in @('test_repository_native', 'test_ctdp_native', 'test_heatmap_native', 'test_widget_configuration', 'check_static_launcher', 'test_haptics_native')) {
         Run-Checked 'python' @("tool/$check.py")
     }

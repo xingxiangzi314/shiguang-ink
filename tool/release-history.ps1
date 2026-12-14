@@ -21,8 +21,9 @@ function Get-ReleaseEnvironment($FlutterRoot, $JavaHome, $BuildTools, $KeyPath) 
 }
 
 function Start-ReleaseSnapshot($Archive, $Tag) {
-    $root = Invoke-ReleaseGit rev-parse --show-toplevel
-    if ([IO.Path]::GetFullPath($root) -ne $PWD.Path) { throw 'Expected a dedicated Git repository.' }
+    # Git resolves Windows junctions to their physical path. Check the working tree root in Git.
+    if ((Invoke-ReleaseGit rev-parse --is-inside-work-tree) -ne 'true' -or
+        (Invoke-ReleaseGit rev-parse --show-prefix)) { throw 'Expected a dedicated Git repository.' }
     if ((Invoke-ReleaseGit -C $Archive rev-parse --is-bare-repository) -ne 'true') { throw 'Invalid local archive.' }
     if ((Invoke-ReleaseGit tag --list $Tag) -or (Invoke-ReleaseGit -C $Archive tag --list $Tag)) {
         throw "Existing release tag: $Tag"

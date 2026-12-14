@@ -405,12 +405,16 @@ class _TodoPageState extends State<TodoPage> with TickerProviderStateMixin {
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: IgnorePointer(
-                      child: _taskRow(
-                        context,
-                        task,
-                        stats.durationForTask(task.id),
-                        draggable ? index : null,
-                        completion: t,
+                      child: Surface(
+                        radius: _taskRadius,
+                        padding: EdgeInsets.zero,
+                        child: _taskRow(
+                          context,
+                          task,
+                          stats.durationForTask(task.id),
+                          draggable ? index : null,
+                          completion: t,
+                        ),
                       ),
                     ),
                   ),
@@ -424,30 +428,16 @@ class _TodoPageState extends State<TodoPage> with TickerProviderStateMixin {
     final locked =
         c.state.active?.taskId == task.id ||
         c.state.ctdp.reservation?['taskId'] == task.id;
-    Widget action(bool deleting) => Container(
-      alignment: deleting ? Alignment.centerRight : Alignment.centerLeft,
-      padding: const EdgeInsets.symmetric(horizontal: 22),
-      decoration: BoxDecoration(
-        color: deleting ? const Color(0xffcf4646) : const Color(0xff388956),
-        borderRadius: BorderRadius.circular(21),
-      ),
-      child: Icon(
-        deleting ? Icons.delete_outline_rounded : Icons.check_rounded,
-        color: Colors.white,
-      ),
-    );
     return Padding(
       key: ValueKey(task.id),
       padding: const EdgeInsets.only(bottom: 10),
-      child: Dismissible(
-        key: ValueKey('swipe-${task.id}'),
+      child: _TaskSwipe(
+        taskId: task.id,
         direction: locked
             ? DismissDirection.none
             : task.done
             ? DismissDirection.endToStart
             : DismissDirection.horizontal,
-        background: action(false),
-        secondaryBackground: action(true),
         confirmDismiss: (direction) async {
           if (c.busy) return false;
           if (direction == DismissDirection.startToEnd) {
@@ -483,9 +473,11 @@ class _TodoPageState extends State<TodoPage> with TickerProviderStateMixin {
     final mode = s.ctdp.enabled ? s.ctdp.focusMode : task.mode;
     final minutes = s.ctdp.enabled ? s.ctdp.focusMinutes : task.minutes;
     final timing = mode == 'up' ? '正计时' : '倒计时 $minutes 分钟';
+    final history = total > 0
+        ? '  ·  累计 ${durationText(total).replaceAll(" ", "")}'
+        : '';
     final locked = active || s.ctdp.reservation?['taskId'] == task.id;
-    return Surface(
-      radius: 21,
+    return Padding(
       padding: EdgeInsets.fromLTRB(dragIndex == null ? 18 : 4, 9, 6, 9),
       child: Row(
         children: [
@@ -535,12 +527,15 @@ class _TodoPageState extends State<TodoPage> with TickerProviderStateMixin {
                   ),
                   if (!task.done || completion != null) ...[
                     const SizedBox(height: 4),
-                    Text(
-                      '${active ? (running ? '专注中' : '已暂停') : timing}  ·  累计 ${durationText(total).replaceAll(" ", "")}',
-                      style: TextStyle(fontSize: 11, color: p.muted),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    if (active)
+                      _TaskTimer(controller: c, history: history)
+                    else
+                      Text(
+                        '$timing$history',
+                        style: TextStyle(fontSize: 11, color: p.muted),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                   ],
                 ],
               ),
@@ -598,6 +593,178 @@ class _TodoPageState extends State<TodoPage> with TickerProviderStateMixin {
           ),
         ],
       ),
+    );
+  }
+}
+
+const _taskRadius = 21.0;
+
+class _TaskTimer extends StatelessWidget {
+  const _TaskTimer({required this.controller, required this.history});
+  final FocusController controller;
+  final String history;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppColors.of(context);
+    final running = controller.state.active?.running == true;
+    return Row(
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(
+            color: running ? p.done : p.muted,
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: ListenableBuilder(
+            listenable: controller.timerTicks,
+            builder: (_, _) {
+              final s = controller.state;
+              final time = clockText(s.clockMs, countdown: s.countingDown);
+              final label = !running
+                  ? '已暂停'
+                  : s.countingDown
+                  ? '剩余'
+                  : '已用';
+              return Text.rich(
+                TextSpan(
+                  text:
+                      '$label ${time.startsWith('00:') ? time.substring(3) : time}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: p.ink,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                  children: [
+                    if (history.isNotEmpty)
+                      TextSpan(
+                        text: history,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.normal,
+                          color: p.muted,
+                        ),
+                      ),
+                  ],
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TaskSwipe extends StatefulWidget {
+  const _TaskSwipe({
+    required this.taskId,
+    required this.direction,
+    required this.confirmDismiss,
+    required this.child,
+  });
+
+  final String taskId;
+  final DismissDirection direction;
+  final ConfirmDismissCallback confirmDismiss;
+  final Widget child;
+
+  @override
+  State<_TaskSwipe> createState() => _TaskSwipeState();
+}
+
+class _TaskSwipeState extends State<_TaskSwipe> {
+  static const _actionWidth = 68.0;
+  static const _minCardWidth = 208.0;
+  double _progress = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final deleting = _progress < 0;
+    final cardColor = AppColors.of(context).card;
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final width = constraints.maxWidth;
+        final distance = width * _progress.abs();
+        final arc = Radius.elliptical(math.min(22.0, distance), 33);
+        // Keep both controls visible until the icon is fully revealed, then
+        // slide the row off screen without squeezing the text any further.
+        final inset = math.min(
+          distance,
+          (width - _minCardWidth).clamp(0.0, _actionWidth),
+        );
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(_taskRadius),
+          child: Stack(
+            children: [
+              // Paint under the arc, but keep color away from the opposite corners.
+              if (_progress != 0)
+                PositionedDirectional(
+                  top: 0,
+                  bottom: 0,
+                  start: deleting ? null : 0,
+                  end: deleting ? 0 : null,
+                  width: math.min(width, distance + _actionWidth),
+                  child: ColoredBox(
+                    key: ValueKey('swipe-action-${widget.taskId}'),
+                    color: deleting
+                        ? const Color(0xffcf4646)
+                        : const Color(0xff388956),
+                    child: Align(
+                      alignment: deleting
+                          ? AlignmentDirectional.centerEnd
+                          : AlignmentDirectional.centerStart,
+                      child: SizedBox(
+                        width: _actionWidth,
+                        child: Icon(
+                          deleting
+                              ? Icons.delete_outline_rounded
+                              : Icons.check_rounded,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Dismissible(
+                key: ValueKey('swipe-${widget.taskId}'),
+                direction: widget.direction,
+                confirmDismiss: widget.confirmDismiss,
+                onUpdate: (details) {
+                  final value = details.direction == DismissDirection.endToStart
+                      ? -details.progress
+                      : details.progress;
+                  if (_progress != value) setState(() => _progress = value);
+                },
+                child: Padding(
+                  padding: EdgeInsetsDirectional.only(
+                    start: deleting ? inset : 0,
+                    end: deleting ? 0 : inset,
+                  ),
+                  child: DecoratedBox(
+                    key: ValueKey('swipe-card-${widget.taskId}'),
+                    decoration: BoxDecoration(
+                      color: cardColor,
+                      borderRadius: BorderRadiusDirectional.horizontal(
+                        start: deleting ? Radius.zero : arc,
+                        end: deleting ? arc : Radius.zero,
+                      ),
+                    ),
+                    child: widget.child,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

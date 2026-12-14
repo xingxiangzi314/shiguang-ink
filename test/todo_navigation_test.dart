@@ -7,6 +7,132 @@ import 'ctdp_gateway.dart';
 import 'package:shiguang_focus/ctdp_ui.dart';
 
 void main() {
+  testWidgets('窄屏待办逐秒显示本轮计时，暂停后保留时间', (tester) async {
+    final g = TestGateway();
+    final c = await launch(tester, g, size: const Size(320, 740));
+    expect(find.textContaining('累计 0秒'), findsNothing);
+    await c.command('start', {'id': 'math'});
+    await tester.pumpAndSettle();
+    expect(find.text('剩余 25:00'), findsOneWidget);
+    g.data['elapsedMs'] = 1250;
+    await c.poll();
+    await tester.pump();
+    expect(find.text('剩余 24:59'), findsOneWidget);
+    await c.command('pause');
+    await tester.pumpAndSettle();
+    expect(find.text('已暂停 24:59'), findsOneWidget);
+    await c.command('resume');
+    await tester.pumpAndSettle();
+    expect(find.text('剩余 24:59'), findsOneWidget);
+    await c.command('finish');
+    await c.command('start', {'id': 'read'});
+    await tester.pumpAndSettle();
+    g.data['elapsedMs'] = 3601000;
+    await c.poll();
+    await tester.pump();
+    expect(find.text('已用 01:00:01'), findsOneWidget);
+  });
+  testWidgets('链式专注任务同时显示本轮和历史累计，禁用滑动', (tester) async {
+    final g = CtdpTestGateway('active');
+    g.data['elapsedMs'] = 1452000;
+    await launch(tester, g);
+    final task = find.byKey(const ValueKey('swipe-learn'));
+    expect(tester.widget<Dismissible>(task).direction, DismissDirection.none);
+    expect(
+      find.descendant(of: task, matching: find.text('剩余 20:48  ·  累计 9小时')),
+      findsOneWidget,
+    );
+  });
+  testWidgets('左右轻滑时底色贴合整段圆弧，图标固定，松手回弹', (tester) async {
+    final g = TestGateway();
+    await launch(tester, g);
+    final task = find.byKey(const ValueKey('swipe-math'));
+    final card = find.byKey(const ValueKey('swipe-card-math'));
+    final action = find.byKey(const ValueKey('swipe-action-math'));
+    final original = tester.getRect(card);
+    for (final sign in [1.0, -1.0]) {
+      final drag = await tester.startGesture(tester.getCenter(task));
+      await drag.moveBy(Offset(sign * 24, 0));
+      await tester.pump();
+      final icon = sign > 0
+          ? Icons.check_rounded
+          : Icons.delete_outline_rounded;
+      var offset = 0.0;
+      for (final distance in [40.0, 68.0]) {
+        await drag.moveBy(Offset(sign * (distance - offset), 0));
+        offset = distance;
+        await tester.pump();
+        final panel = tester.getRect(action);
+        final row = tester.getRect(card);
+        expect(
+          sign > 0 ? panel.left : panel.right,
+          sign > 0 ? original.left : original.right,
+        );
+        expect(
+          sign > 0 ? panel.right - row.left : row.right - panel.left,
+          greaterThanOrEqualTo(22),
+        );
+        expect(panel.width, lessThan(original.width - 21));
+        expect(
+          sign > 0 ? row.right : row.left,
+          closeTo(sign > 0 ? original.right : original.left, .01),
+        );
+        expect(original.width - row.width, closeTo(distance, .01));
+        final style =
+            tester.widget<DecoratedBox>(card).decoration as BoxDecoration;
+        final corners = style.borderRadius!.resolve(TextDirection.ltr);
+        expect(
+          sign > 0 ? corners.topLeft : corners.topRight,
+          Radius.elliptical(22, row.height / 2),
+        );
+        expect(
+          sign > 0 ? corners.bottomLeft : corners.bottomRight,
+          Radius.elliptical(22, row.height / 2),
+        );
+        final glyph = find.descendant(of: action, matching: find.byIcon(icon));
+        expect(
+          tester.getCenter(glyph).dx,
+          closeTo(sign > 0 ? original.left + 34 : original.right - 34, .01),
+        );
+      }
+      await tester.pump(const Duration(milliseconds: 300));
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(card), original);
+      expect(action, findsNothing);
+    }
+    expect(g.calls, isNot(contains('doneTask')));
+    expect(g.calls, isNot(contains('deleteTask')));
+  });
+  testWidgets('窄屏滑动中途反向切换操作，长滑不会挤压任务按钮', (tester) async {
+    await launch(tester, TestGateway(), size: const Size(320, 740));
+    final task = find.byKey(const ValueKey('swipe-math'));
+    final card = find.byKey(const ValueKey('swipe-card-math'));
+    final action = find.byKey(const ValueKey('swipe-action-math'));
+    final drag = await tester.startGesture(tester.getCenter(task));
+    await drag.moveBy(const Offset(24, 0));
+    await drag.moveBy(const Offset(68, 0));
+    await tester.pump();
+    final width = tester.getSize(card).width;
+    expect(
+      find.descendant(of: action, matching: find.byIcon(Icons.check_rounded)),
+      findsOneWidget,
+    );
+    await drag.moveBy(const Offset(-240, 0));
+    await tester.pump();
+    expect(tester.getSize(card).width, width);
+    expect(
+      find.descendant(
+        of: action,
+        matching: find.byIcon(Icons.delete_outline_rounded),
+      ),
+      findsOneWidget,
+    );
+    await drag.moveBy(const Offset(172, 0));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(action, findsNothing);
+  });
   testWidgets('开启协议后优先显示 CTDP 卡片', (tester) async {
     await launch(tester, CtdpTestGateway('idle'));
     expect(
