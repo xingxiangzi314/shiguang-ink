@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'calendar_picker.dart';
 import 'controller.dart';
 import 'models.dart';
+import 'statistics.dart';
 import 'ui.dart';
 import 'haptics.dart';
 import 'wheel_time_picker.dart';
@@ -262,6 +263,28 @@ class _FocusRecordEditorState extends State<FocusRecordEditor> {
     if (issue != null) {
       setState(() => error = issue);
       return;
+    }
+    if (timeChanged) {
+      final conflicts = widget.controller.state.sessions
+          .where((s) => s.id != record.id && overlap(s, from, to) > 0)
+          .toList();
+      if (conflicts.isNotEmpty) {
+        final details = conflicts
+            .take(3)
+            .map((s) {
+              final day = dateText(beijingTime(s.startAt));
+              return '$day ${timeText(s.startAt)} · ${s.goalTitle}（重叠 ${durationText(overlap(s, from, to))}）';
+            })
+            .join('\n');
+        final approved = await confirmAction(
+          context,
+          title: '与已有记录重叠',
+          copy: '共 ${conflicts.length} 条记录与此时段重叠。仍然保存会重复累计专注时长。\n\n$details',
+          confirm: '仍然保存',
+          scrollable: true,
+        );
+        if (!mounted || !approved) return;
+      }
     }
     setState(() {
       saving = true;

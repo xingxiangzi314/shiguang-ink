@@ -28,6 +28,21 @@ Future<FocusController> launch(
 }
 
 void main() {
+  testWidgets('读取失败时可导出、选取备份，也能重试回到首页', (tester) async {
+    final gateway = TestGateway()..fail = true;
+    final c = await launch(tester, gateway);
+    expect(c.loaded, isFalse);
+    await tester.tap(find.text('导出原始数据'));
+    await tester.tap(find.text('从备份恢复'));
+    expect(gateway.exports, ['json']);
+    expect(gateway.calls, contains('import'));
+    gateway.fail = false;
+    await tester.tap(find.text('重新读取本机数据'));
+    await tester.pumpAndSettle();
+    expect(c.loaded, isTrue);
+    expect(find.text('重新读取本机数据'), findsNothing);
+  });
+
   testWidgets('设置使用原生开关，点击滑块或整行只保存一次', (tester) async {
     final gateway = TestGateway();
     final c = await launch(tester, gateway);
@@ -72,7 +87,7 @@ void main() {
     final gateway = TestGateway();
     (gateway.data['settings'] as Map)['goal'] = 25;
     final c = await launch(tester, gateway);
-    await tester.tap(find.text('设置').last);
+    await tester.tap(find.byTooltip('设置').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('每日专注目标'));
     await tester.pumpAndSettle();
@@ -174,7 +189,7 @@ void main() {
   }
   testWidgets('统计日期可翻页，计时记录和补记入口位于热力图下方', (tester) async {
     await launch(tester, TestGateway());
-    await tester.tap(find.text('统计数据').last);
+    await tester.tap(find.byTooltip('统计数据').last);
     await tester.pumpAndSettle();
     final date = find.byKey(const ValueKey('statistics-date'));
     final now = beijingNow();
@@ -232,14 +247,12 @@ void main() {
     );
     expect(find.byTooltip('链条统计'), findsNothing);
     final dock = find.byKey(const ValueKey('focus-bottom-navigation'));
-    expect(
-      tester
-          .widgetList<Text>(
-            find.descendant(of: dock, matching: find.byType(Text)),
-          )
-          .map((label) => label.data),
-      ['待办', '统计数据', '设置'],
-    );
+    for (final label in ['计划', '待办', '专注', '统计数据', '设置']) {
+      expect(
+        find.descendant(of: dock, matching: find.byTooltip(label)),
+        findsOneWidget,
+      );
+    }
     final heading = find.byKey(const ValueKey('focus-records-heading'));
     final heatmap = find.byKey(const ValueKey('statistics-heatmap'));
     expect(
@@ -348,7 +361,9 @@ void main() {
       await tester.pumpAndSettle();
       final before = tester.getRect(title);
       expect(before, todoHeader);
-      final view = find.byType(SingleChildScrollView).first;
+      final view = page == '待办'
+          ? find.byType(CustomScrollView).first
+          : find.byType(SingleChildScrollView).first;
       final scrollable = find
           .descendant(of: view, matching: find.byType(Scrollable))
           .first;
@@ -356,18 +371,23 @@ void main() {
       final viewportBefore = tester.getRect(view);
       await tester.drag(view, const Offset(0, -400));
       await tester.pumpAndSettle();
-      expect(position.pixels, greaterThan(0));
-      expect(tester.getRect(title), before);
-      expect(tester.getRect(view).top, greaterThanOrEqualTo(before.bottom));
-      expect(tester.getRect(view), viewportBefore);
+      if (position.maxScrollExtent > 0) expect(position.pixels, greaterThan(0));
+      final collapsed = tester.getRect(title);
+      expect(collapsed.top, before.top);
+      expect(collapsed.height, lessThanOrEqualTo(before.height));
+      expect(tester.getRect(view).top, greaterThanOrEqualTo(collapsed.bottom));
+      expect(tester.getRect(view).bottom, viewportBefore.bottom);
       expect(
-        tester.widget<SingleChildScrollView>(view).clipBehavior,
+        page == '待办'
+            ? tester.widget<CustomScrollView>(view).clipBehavior
+            : tester.widget<SingleChildScrollView>(view).clipBehavior,
         Clip.hardEdge,
       );
       expect(find.byType(BackdropFilter), findsNothing);
       expect(find.byKey(const ValueKey('page-scroll-edge')), findsNothing);
       position.jumpTo(position.minScrollExtent);
       await tester.pumpAndSettle();
+      expect(tester.getRect(view), viewportBefore);
       expect(tester.getRect(title), before);
       expect(tester.takeException(), isNull);
     }
@@ -385,7 +405,7 @@ void main() {
         lessThanOrEqualTo(size.height * .32),
       );
       expect(find.byType(SelectableText), findsNothing);
-      await tester.tap(find.text('统计数据').last);
+      await tester.tap(find.byTooltip('统计数据').last);
       await tester.pumpAndSettle();
       expect(find.text('累计专注'), findsOneWidget);
       await tester.drag(
@@ -397,7 +417,7 @@ void main() {
       expect(find.text('计时记录'), findsOneWidget);
       expect(find.byKey(const ValueKey('add-focus-record')), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('设置').last);
+      await tester.tap(find.byTooltip('设置').last);
       await tester.pumpAndSettle();
       expect(find.text('专注偏好'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -430,9 +450,9 @@ void main() {
     final g = TestGateway();
     final c = await launch(tester, g);
     final option = find.text('普通计时填写目标');
-    final todo = find.text('待办').last;
-    final settings = find.text('设置').last;
-    final start = find.byTooltip('开始专注').first;
+    final todo = find.byTooltip('待办').last;
+    final settings = find.byTooltip('设置').last;
+    final start = find.byTooltip('开始数学');
     final goal = find.byKey(const ValueKey('focus-goal-input'));
     await tester.tap(settings);
     await tester.pumpAndSettle();
@@ -461,6 +481,8 @@ void main() {
   testWidgets('从界面开始、暂停并结束十秒内专注，确认和结果明确', (tester) async {
     final g = TestGateway();
     final c = await launch(tester, g);
+    await tester.tap(find.byTooltip('专注'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('开始专注').first);
     await tester.pumpAndSettle();
     expect(c.state.active!.running, isTrue);
@@ -526,7 +548,7 @@ void main() {
     final g = TestGateway();
     (g.data['settings'] as Map)['theme'] = 'dark';
     await launch(tester, g);
-    await tester.tap(find.text('统计数据').last);
+    await tester.tap(find.byTooltip('统计数据').last);
     await tester.pump();
     final context = tester.element(find.byType(StatsPage));
     expect(Theme.of(context).brightness, Brightness.dark);

@@ -20,6 +20,9 @@ public final class Repository {
     }
     private final Context ctx;
     private final SharedPreferences prefs;
+    private final SharedPreferences timerProgress;
+    private String unreadableState;
+    private static final String READ_ERROR = "无法读取本机数据，原始内容已保留。请导出原始数据或恢复有效备份。";
     private JSONObject state;
     private boolean completed, reviewDue;
     private long widgetDataRevision;
@@ -30,11 +33,28 @@ public final class Repository {
 
     private Repository(Context c) {
         ctx = c; prefs = c.getSharedPreferences("focus", Context.MODE_PRIVATE);
-        try { state = new JSONObject(prefs.getString("state", "")); if (state.optInt("schemaVersion") != 1) throw new Exception(); }
-        catch (Exception ex) { state = defaults(); }
+        timerProgress = c.getSharedPreferences("focus_progress", Context.MODE_PRIVATE);
+        loadState();
+    }
+
+    private void loadState() {
+        Object stored = prefs.getAll().get("state");
+        if (stored == null) {
+            if (unreadableState == null) state = defaults();
+            return;
+        }
+        String raw = String.valueOf(stored);
         try {
-            if (!state.has("ctdp")) { state.put("ctdp", Ctdp.defaults(System.currentTimeMillis())); save(); }
-            if (Ctdp.normalizeRules(state)) save();
+            state = new JSONObject(raw);
+            require(state.getInt("schemaVersion") == 1, READ_ERROR);
+            state.getJSONArray("tasks");
+            state.getJSONArray("sessions");
+            state.getJSONObject("settings");
+            boolean migrate = !state.has("ctdp");
+            if (migrate) state.put("ctdp", Ctdp.defaults(System.currentTimeMillis()));
+            state.getJSONObject("ctdp");
+            if (!state.isNull("active")) state.getJSONObject("active");
+            if (Ctdp.normalizeRules(state)) migrate = true;
             JSONObject preferences = settings();
             boolean needsSettingsMigration = !preferences.has("dial") || !preferences.has("oled") || !preferences.has("hapticsEnabled") || preferences.has("haptics") || preferences.has("hapticStrength") || !preferences.has("promptFocusGoal");
             if (needsSettingsMigration) {
@@ -44,18 +64,55 @@ public final class Repository {
                 preferences.remove("haptics");
                 preferences.remove("hapticStrength");
                 if (!preferences.has("promptFocusGoal")) preferences.put("promptFocusGoal", false);
-                save();
+                migrate = true;
             }
             JSONObject a = active();
+            if (a != null) {
+                if (a.optString("roundId").isEmpty()) {
+                    a.put("roundId", UUID.randomUUID().toString());
+                    migrate = true;
+                }
+                restoreProgress(a);
+            }
             // A powered-off device is not study time. Recover only the last checkpoint.
             if (a != null && a.optBoolean("running") && lostClock(a)) {
                 long elapsed = Math.max(a.optLong("baseMs"), a.optLong("checkpointMs"));
                 append(a, Math.max(0, elapsed - a.optLong("baseMs")));
                 a.put("baseMs", elapsed); a.put("running", false);
                 if (Ctdp.active(a)) Ctdp.interrupt(state, "pause", System.currentTimeMillis(), false);
-                save();
+                migrate = true;
             }
-        } catch (Exception ignored) {}
+            if (migrate) save();
+            unreadableState = null;
+        } catch (Exception ex) {
+            unreadableState = raw;
+            state = defaults();
+            android.util.Log.e("Focus", "Cannot load saved state", ex);
+        }
+    }
+
+    private void restoreProgress(JSONObject active) throws Exception {
+        String raw = timerProgress.getString("checkpoint", null);
+        if (raw == null || !active.optBoolean("running")) return;
+        try {
+            JSONObject progress = new JSONObject(raw);
+            if (active.getString("roundId").equals(progress.getString("roundId"))
+                    && active.getLong("startedElapsed") == progress.getLong("startedElapsed")) {
+                long value = progress.getLong("checkpointMs");
+                if (value > active.optLong("checkpointMs") && value <= limit(active))
+                    active.put("checkpointMs", value);
+            }
+        } catch (org.json.JSONException ex) {
+            android.util.Log.e("Focus", "Invalid timer checkpoint", ex);
+        }
+    }
+
+    private void saveProgress(JSONObject active, long elapsed) throws Exception {
+        JSONObject progress = new JSONObject().put("roundId", active.getString("roundId"))
+            .put("startedElapsed", active.getLong("startedElapsed")).put("checkpointMs", elapsed);
+        if (!timerProgress.edit().putString("checkpoint", progress.toString()).commit())
+            throw new IllegalStateException("计时进度保存失败");
+        active.put("checkpointMs", elapsed);
     }
     private int bootCount() {
         try { return Settings.Global.getInt(ctx.getContentResolver(), "boot_count", -1); }
@@ -110,13 +167,32 @@ public final class Repository {
         return Math.min(limit(a), a.optLong("baseMs") + delta);
     }
     private void append(JSONObject a, long duration) throws Exception {
-        if (duration > 0) a.getJSONArray("segments").put(new JSONObject().put("start", a.getLong("startedAt")).put("end", a.getLong("startedAt") + duration));
+        JSONArray segments = a.getJSONArray("segments");
+        if (duration > 0) {
+            long start = a.getLong("startedAt");
+            segments.put(new JSONObject().put("start", start).put("end", start + duration));
+        }
+    }
+
+    // Reconcile a wall-clock rollback without changing measured durations or counting a pause.
+    private static void reconcileSegments(JSONArray segments, long latestEnd) throws Exception {
+        for (int i = segments.length() - 1; i >= 0; i--) {
+            JSONObject segment = segments.getJSONObject(i);
+            long end = segment.getLong("end");
+            if (end > latestEnd) {
+                long start = segment.getLong("start") - (end - latestEnd);
+                require(start >= 0, "系统时间异常，请校准后重试");
+                segment.put("start", start).put("end", latestEnd);
+            }
+            latestEnd = segment.getLong("start");
+        }
     }
     private void finish() throws Exception {
         JSONObject a = active(); if (a == null) return; long ms = elapsed();
         if (a.optBoolean("running")) append(a, Math.max(0, ms - a.optLong("baseMs")));
         JSONArray segments = a.getJSONArray("segments");
         if (ms > 10000 && segments.length() > 0) {
+            reconcileSegments(segments, System.currentTimeMillis());
             JSONObject record = new JSONObject().put("id", "s" + UUID.randomUUID()).put("taskId", a.getString("taskId")).put("title", a.getString("title")).put("goal", a.optString("goal", "")).put("color", a.getString("color")).put("mode", a.getString("mode")).put("startAt", segments.getJSONObject(0).getLong("start")).put("endAt", segments.getJSONObject(segments.length() - 1).getLong("end")).put("durationMs", ms).put("segments", segments);
             Ctdp.copyTaskThread(a, record);
             sessions().put(record);
@@ -153,10 +229,7 @@ public final class Repository {
                 reviewDue = reservationExpired || protocol().optJSONObject("pending") != null;
                 if (timerFinished) HeatmapWidget.requestUpdate(ctx);
             } else if (running && effective - a.optLong("checkpointMs") >= (leaving ? 1 : 30000)) {
-                Object previous = a.opt("checkpointMs");
-                a.put("checkpointMs", effective);
-                try { save(); }
-                catch (Exception ex) { a.put("checkpointMs", previous); throw ex; }
+                saveProgress(a, effective);
             }
         } catch (Exception ex) { android.util.Log.e("Focus", "Timer checkpoint failed", ex); }
     }
@@ -176,7 +249,11 @@ public final class Repository {
             .put("selectedTaskId", state.optString("selectedTaskId")).put("ctdpRevision", protocol().optLong("revision"))
             .put("reservationRemainingMs", reservationRemaining()).toString();
     }
-    public synchronized String backup() throws Exception { Ctdp.settled(state); return new JSONObject(state.toString()).put("active", JSONObject.NULL).toString(2); }
+    public synchronized String backup() throws Exception {
+        if (unreadableState != null) return unreadableState;
+        Ctdp.settled(state);
+        return new JSONObject(state.toString()).put("active", JSONObject.NULL).toString(2);
+    }
     private void ensureIdle() { if (active() != null) throw new IllegalArgumentException("请先结束当前专注"); }
     private void taskEditable(String id) {
         if (active() != null && id.equals(active().optString("taskId"))) throw new IllegalArgumentException("请先结束该任务的专注");
@@ -325,7 +402,17 @@ public final class Repository {
         sessions().put(added);
         widgetDataRevision++;
     }
+    public synchronized String notificationCommand(String action, String roundId) {
+        JSONObject current = active();
+        if (current == null || roundId == null || !roundId.equals(current.optString("roundId")))
+            return new JSONObjectBuilder().error("此轮专注已结束");
+        return command(action, new JSONObject());
+    }
+
     public synchronized String command(String cmd, JSONObject p) {
+        if (unreadableState != null && "snapshot".equals(cmd)) loadState();
+        if (unreadableState != null && !"restore".equals(cmd))
+            return new JSONObjectBuilder().error(READ_ERROR);
         String checkpoint = null;
         long revisionBefore = widgetDataRevision;
         try {
@@ -408,7 +495,7 @@ public final class Repository {
                         : "原任务分类已完成或删除，无法续做");
                     Ctdp.validateStart(state, t.getString("id"));
                     state.put("selectedTaskId", t.getString("id"));
-                    state.put("active", new JSONObject().put("taskId", t.getString("id")).put("title", t.getString("title")).put("goal", goal).put("color", t.getString("color")).put("icon", t.getString("icon")).put("mode", t.getString("mode")).put("targetMs", t.getLong("minutes") * 60000).put("baseMs", 0).put("checkpointMs", 0).put("running", true).put("startedAt", System.currentTimeMillis()).put("startedElapsed", SystemClock.elapsedRealtime()).put("bootCount", bootCount()).put("segments", new JSONArray()));
+                    state.put("active", new JSONObject().put("roundId", UUID.randomUUID().toString()).put("taskId", t.getString("id")).put("title", t.getString("title")).put("goal", goal).put("color", t.getString("color")).put("icon", t.getString("icon")).put("mode", t.getString("mode")).put("targetMs", t.getLong("minutes") * 60000).put("baseMs", 0).put("checkpointMs", 0).put("running", true).put("startedAt", System.currentTimeMillis()).put("startedElapsed", SystemClock.elapsedRealtime()).put("bootCount", bootCount()).put("segments", new JSONArray()));
                     if (source != null) {
                         Ctdp.copyTaskThread(source, active());
                         active().put("taskThreadId", Ctdp.taskThread(source));
@@ -476,7 +563,10 @@ public final class Repository {
                 case "reset": ensureIdle();Ctdp.settled(state);state = defaults();widgetDataRevision++;break;
                 default: throw new IllegalArgumentException("未知操作");
             }
+            if (unreadableState != null && !prefs.edit().putString("recovery", unreadableState).commit())
+                throw new IllegalStateException("原始数据备份失败，已取消恢复");
             save();
+            unreadableState = null;
             if (a != null && active() == null && Ctdp.active(a)
                     && protocol().optJSONObject("pending") != null) reviewDue = true;
             if ("finish".equals(cmd) || "editSession".equals(cmd) || "addSession".equals(cmd) || "deleteSession".equals(cmd) || "restore".equals(cmd) || "reset".equals(cmd)

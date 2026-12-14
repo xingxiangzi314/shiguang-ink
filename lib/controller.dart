@@ -37,6 +37,7 @@ class AndroidGateway implements FocusGateway {
 
 class FocusController extends ChangeNotifier with WidgetsBindingObserver {
   final FocusGateway gateway;
+  final timerTicks = ValueNotifier<int>(0);
   FocusState state = const FocusState();
   bool loaded = false, busy = false;
   bool goalPromptOpen = false;
@@ -210,8 +211,18 @@ class FocusController extends ChangeNotifier with WidgetsBindingObserver {
           }
           return;
         }
+        final previous = state;
         state = state.withTimer(j);
-        notifyListeners();
+        if (previous.active?.taskId != state.active?.taskId ||
+            previous.active?.running != state.active?.running ||
+            previous.selectedTaskId != state.selectedTaskId ||
+            (_statisticsDay != null &&
+                _statisticsDay != dayKey(beijingNow()))) {
+          notifyListeners();
+        } else if (previous.elapsedMs != state.elapsedMs ||
+            previous.reservationRemainingMs != state.reservationRemainingMs) {
+          timerTicks.value++;
+        }
       }
     } catch (_) {
       /* A transient lifecycle interruption does not reset an active timer. */
@@ -343,6 +354,7 @@ class FocusController extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     if (gateway is AndroidGateway)
       AndroidGateway.channel.setMethodCallHandler(null);
+    timerTicks.dispose();
     messages.close();
     super.dispose();
   }

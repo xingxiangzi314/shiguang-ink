@@ -112,9 +112,14 @@ void main() {
     await controller.initialize(polling: false);
     await controller.command('start', {'goal': 'Practice'});
     final sessions = controller.state.sessions;
+    var screenChanges = 0;
+    controller.addListener(() => screenChanges++);
+    final ticks = controller.timerTicks.value;
     g.data['elapsedMs'] = 20000;
     await controller.poll();
     expect(controller.state.elapsedMs, 20000);
+    expect(screenChanges, 0);
+    expect(controller.timerTicks.value, ticks + 1);
     expect(identical(sessions, controller.state.sessions), isTrue);
     g.data['active'] = null;
     (g.data['sessions'] as List).add({
@@ -133,6 +138,7 @@ void main() {
     await controller.poll();
     expect(controller.state.active, isNull);
     expect(controller.state.sessions.single.durationMs, 60000);
+    expect(screenChanges, 1);
     controller.dispose();
   });
 }

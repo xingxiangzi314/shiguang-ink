@@ -35,11 +35,13 @@ for name in names:
     assert name in aliases, 'A persisted enabled entry would be lost: '+name
 assert app.get(namespace+'icon') == app.get(namespace+'roundIcon') == '@mipmap/ic_launcher'
 assert '@drawable/ic_launcher_foreground' in (res/'mipmap-anydpi-v26/ic_launcher.xml').read_text(encoding='utf-8')
-assert '#087DFF' in (res/'values/colors.xml').read_text(encoding='utf-8')
+icon = ET.parse(res/'mipmap-anydpi-v26/ic_launcher.xml').getroot()
+assert icon.find('background').get(namespace+'drawable') == '@color/icon_bg'
+assert ET.parse(res/'values/colors.xml').find("color[@name='icon_bg']").text.upper() == '#FFFFFF'
 assert not list(res.glob('mipmap*night*/ic_launcher.xml')), 'Old icon must be identical in dark mode'
 for source in (project/'android/app/src/main/java').rglob('*.java'):
     text = source.read_text(encoding='utf-8')
     for forbidden in ['setComponentEnabledSetting', 'setTaskDescription', 'LauncherIcons']:
         assert forbidden not in text, (source, 'Runtime icon mutation remains: '+forbidden)
-assert 'new Intent(this,FocusActivity.class)' in (project/'android/app/src/main/java/com/shiguang/focus/FocusService.java').read_text(encoding='utf-8')
+assert 'new Intent(context,FocusActivity.class)' in (project/'android/app/src/main/java/com/shiguang/focus/FocusService.java').read_text(encoding='utf-8')
 print(f'ALL {checks} UPGRADE LAUNCHER STATES VERIFIED; original static icon; no runtime component or task-icon mutation.')

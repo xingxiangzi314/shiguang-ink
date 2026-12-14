@@ -54,14 +54,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    if (immersive) {
-      await tester.tap(find.byTooltip('沉浸时钟'));
-      await tester.pumpAndSettle();
-    }
+    await tester.tap(find.byTooltip('专注'));
+    await tester.pumpAndSettle();
     final toggle = find.byType(FocusToggleButton);
     final button = tester.getRect(toggle);
     for (final entry in {
-      if (!immersive) 'crop': tester.getRect(find.byType(ClockCard)),
+      if (!immersive) 'crop': tester.getRect(find.byType(FocusScreen)),
       'button-crop': button,
     }.entries) {
       final rect = entry.value;

@@ -142,7 +142,7 @@ void main() {
   );
 
   testWidgets(
-    'Existing chart, legend and task badges update after saving a task color',
+    'Task colors update in chart data while the legend keeps its monochrome palette',
     (tester) async {
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1;
@@ -185,28 +185,27 @@ void main() {
         );
         final legend = find.descendant(
           of: find.byKey(const ValueKey('distribution-task-math')),
-          matching: find.byType(Container),
+          matching: find.byType(DecoratedBox),
         );
         expect(
           tester
-              .widgetList<Container>(legend)
+              .widgetList<DecoratedBox>(legend)
               .any(
                 (c) =>
                     (c.decoration is BoxDecoration) &&
-                    (c.decoration! as BoxDecoration).color == taskColor(color),
+                    (c.decoration as BoxDecoration).color ==
+                        AppColors.of(
+                          tester.element(find.byType(StatsPage)),
+                        ).ink,
               ),
           isTrue,
         );
         expect(c.state.sessions.first.color, '#087dff');
-        await tester.tap(find.text('待办').last);
+        await tester.tap(find.byTooltip('待办'));
         await tester.pumpAndSettle();
-        expect(
-          tester
-              .widgetList<TaskBadge>(find.byType(TaskBadge))
-              .any((b) => b.color == color),
-          isTrue,
-        );
-        await tester.tap(find.text('统计数据').last);
+        expect(find.text('数学'), findsWidgets);
+        expect(c.state.tasks.firstWhere((t) => t.id == 'math').color, color);
+        await tester.tap(find.byTooltip('统计数据'));
         await tester.pumpAndSettle();
         expect(
           tester

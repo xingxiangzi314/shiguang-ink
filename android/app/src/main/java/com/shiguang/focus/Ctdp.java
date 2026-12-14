@@ -87,7 +87,10 @@ public final class Ctdp {
     public static long remaining(JSONObject state, long now, long elapsed, int boot) {
         JSONObject c = data(state), r = c == null ? null : c.optJSONObject("reservation");
         if (r == null || !"waiting".equals(r.optString("status"))) return 0;
-        return Math.max(0, r.optInt("bootCount", -1) == boot ? r.optLong("deadlineElapsed") - elapsed : r.optLong("deadlineAt") - now);
+        boolean sameBoot = boot >= 0 && r.optInt("bootCount", -1) == boot;
+        long window = r.optLong("deadlineAt") - r.optLong("createdAt");
+        long remaining = sameBoot ? r.optLong("deadlineElapsed") - elapsed : r.optLong("deadlineAt") - now;
+        return Math.max(0, Math.min(window, remaining));
     }
     public static boolean tick(JSONObject state, long now, long elapsed, int boot) throws Exception {
         if (!waiting(state) || remaining(state, now, elapsed, boot) > 0) return false;

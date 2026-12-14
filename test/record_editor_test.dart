@@ -65,7 +65,9 @@ Future<FocusController> launchEditor(
                 : editFocusRecord(
                     context,
                     controller,
-                    controller.state.sessions.single,
+                    controller.state.sessions.firstWhere(
+                      (s) => s.id == 'edit-record',
+                    ),
                   ),
             child: const Text('Open'),
           ),
@@ -105,6 +107,71 @@ Future<void> chooseEnd(WidgetTester tester, String hour, String minute) async {
 }
 
 void main() {
+  testWidgets('延长记录时只提醒与其他记录实际专注片段重叠的时长', (tester) async {
+    final gateway = TestGateway();
+    final now = beijingNow();
+    final from = beijingEpoch(
+      beijingCalendar(now.year, now.month, now.day - 1, 11),
+    );
+    (gateway.data['sessions'] as List).add({
+      'id': 'other',
+      'taskId': 'read',
+      'title': '阅读',
+      'mode': 'up',
+      'color': '#087dff',
+      'startAt': from,
+      'endAt': from + 1800000,
+      'durationMs': 1200000,
+      'segments': [
+        {'start': from, 'end': from + 600000},
+        {'start': from + 1200000, 'end': from + 1800000},
+      ],
+    });
+    await launchEditor(tester, gateway);
+    await chooseEnd(tester, '11', '30');
+    await tester.tap(find.byKey(const ValueKey('save-focus-record')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('共 1 条记录'), findsOneWidget);
+    expect(find.textContaining('重叠 20 分钟'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(gateway.edits, isEmpty);
+  });
+
+  testWidgets('重叠时可以取消后修改，也可以明确保留两条记录', (tester) async {
+    final gateway = TestGateway();
+    final now = beijingNow();
+    final from = beijingEpoch(
+      beijingCalendar(now.year, now.month, now.day - 1, 17, 45),
+    );
+    (gateway.data['sessions'] as List).add({
+      'id': 'existing',
+      'taskId': 'read',
+      'title': '阅读',
+      'mode': 'up',
+      'color': '#087dff',
+      'startAt': from,
+      'endAt': from + 1800000,
+      'durationMs': 1800000,
+      'segments': [
+        {'start': from, 'end': from + 1800000},
+      ],
+    });
+    await launchEditor(tester, gateway, adding: true);
+    final save = find.byKey(const ValueKey('save-focus-record'));
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('重叠 15 分钟'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(gateway.additions, isEmpty);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('仍然保存'));
+    await tester.pumpAndSettle();
+    expect(gateway.additions, hasLength(1));
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets('记录分类无任务图标，保存按钮随主题反色 $brightness', (tester) async {
       await launchEditor(tester, TestGateway(), brightness: brightness);

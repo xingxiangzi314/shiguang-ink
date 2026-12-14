@@ -166,7 +166,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(gateway.requests.last.params, {'continueFrom': record.id});
       expect(c.state.active, isNotNull);
-      expect(find.byTooltip('沉浸时钟'), findsOneWidget);
+      expect(find.byTooltip('暂停${c.state.active!.title}'), findsOneWidget);
     },
   );
 

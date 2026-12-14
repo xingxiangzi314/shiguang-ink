@@ -548,7 +548,10 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                                       constraints: const BoxConstraints(
                                         maxWidth: 644,
                                       ),
-                                      child: _navigation(p),
+                                      child: ListenableBuilder(
+                                        listenable: c.timerTicks,
+                                        builder: (_, _) => _navigation(p),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -560,7 +563,7 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
                 ),
               ),
               AnimatedBuilder(
-                animation: _desk,
+                animation: Listenable.merge([_desk, c.timerTicks]),
                 builder: (context, child) {
                   final value = _desk.value;
                   if (value == 0) return const SizedBox.shrink();
@@ -586,24 +589,34 @@ class _HomeState extends State<_Home> with TickerProviderStateMixin {
   }
 
   Widget _loading(FocusController c) => Center(
-    child: c.loadError == null
-        ? const CircularProgressIndicator()
-        : Padding(
-            padding: const EdgeInsets.all(30),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.error_outline_rounded, size: 40),
-                const SizedBox(height: 15),
-                Text(c.loadError!),
-                const SizedBox(height: 20),
-                FilledButton(
-                  onPressed: c.reload,
-                  child: const Text('重新读取本机数据'),
-                ),
-              ],
+    child: SingleChildScrollView(
+      child: c.loadError == null
+          ? const CircularProgressIndicator()
+          : Padding(
+              padding: const EdgeInsets.all(30),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_outline_rounded, size: 40),
+                  const SizedBox(height: 15),
+                  Text(c.loadError!),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: c.reload,
+                    child: const Text('重新读取本机数据'),
+                  ),
+                  TextButton(
+                    onPressed: () => c.export('json'),
+                    child: const Text('导出原始数据'),
+                  ),
+                  TextButton(
+                    onPressed: c.importBackup,
+                    child: const Text('从备份恢复'),
+                  ),
+                ],
+              ),
             ),
-          ),
+    ),
   );
   Widget _navigation(AppColors p) => AnimatedBuilder(
     animation: animation,

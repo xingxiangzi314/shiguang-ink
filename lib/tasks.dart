@@ -750,7 +750,7 @@ class _FocusScreenState extends State<FocusScreen> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: controller,
+    animation: Listenable.merge([controller, controller.timerTicks]),
     builder: (context, _) {
       final c = controller,
           s = c.state,

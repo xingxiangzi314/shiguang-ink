@@ -141,8 +141,8 @@ public class HeatmapTest {
 }''',encoding='utf-8')
 classes.mkdir(parents=True,exist_ok=True)
 java = Path(os.environ.get('JAVA_HOME','C:/Program Files/Java/jdk-17'))/'bin'
-jar = workspace/'work/json.jar'
-android = workspace/'work/android-sdk/platforms/android-36/android.jar'
+jar = Path(os.environ.get('JSON_JAR', workspace/'work/json.jar'))
+android = Path(os.environ.get('ANDROID_HOME', workspace/'work/android-sdk')) / 'platforms/android-36/android.jar'
 classpath = str(jar)+';'+str(android)
 subprocess.run([str(java/'javac.exe'),'-encoding','UTF-8','-classpath',classpath,'-d',str(classes),*map(str,src.rglob('*.java'))],check=True)
 subprocess.run([str(java/'java.exe'),'-classpath',str(classes)+';'+classpath,'com.shiguang.focus.HeatmapTest',str(root/'preview.json')],check=True,timeout=30)

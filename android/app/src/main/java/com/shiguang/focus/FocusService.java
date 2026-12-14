@@ -36,7 +36,8 @@ public class FocusService extends Service {
             if ("pause".equals(action) || "resume".equals(action) || "start".equals(action) || "finish".equals(action)) {
                 boolean hadActive = repo.active() != null;
                 // Old notifications used "start" for Continue. Neither action may create a new round.
-                String result = repo.command("start".equals(action) ? "resume" : action,new JSONObject());
+                String result = repo.notificationCommand("start".equals(action) ? "resume" : action,
+                    intent.getData() == null ? null : intent.getData().getLastPathSegment());
                 try {
                     if (hadActive && !new JSONObject(result).has("error")) {
                         if (repo.settings().optBoolean("hapticsEnabled", true)) Haptics.perform(this, "pause".equals(action) ? "selection" : "light");
@@ -72,7 +73,11 @@ public class FocusService extends Service {
     }
     private PendingIntent openApp() { return openApp(this); }
     private static PendingIntent openApp(Context context) {return PendingIntent.getActivity(context,0,new Intent(context,FocusActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);}
-    private PendingIntent action(String a, int id) {return PendingIntent.getService(this,id,new Intent(this,FocusService.class).setAction(a),PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);}
+    private PendingIntent action(String action, int id, String roundId) {
+        Intent intent = new Intent(this, FocusService.class).setAction(action)
+            .setData(android.net.Uri.parse("shiguang://timer/" + roundId));
+        return PendingIntent.getService(this, id, intent, PendingIntent.FLAG_IMMUTABLE);
+    }
     private Notification notification() {
         synchronized (repo) {
             JSONObject a = repo.active();boolean running = a != null && a.optBoolean("running");boolean down = a != null && "down".equals(a.optString("mode"));
@@ -91,9 +96,10 @@ public class FocusService extends Service {
             Notification.Builder b = new Notification.Builder(this,TIMER).setSmallIcon(R.drawable.ic_stat).setColor(0xff087dff).setContentTitle(a == null ? "拾光 · 准备就绪" : a.optString("title") + (pending ? " · 待判定" : running ? " · 专注中" : " · 已暂停")).setContentText(pending ? "计时已暂停，点击处理本轮约定" : content.text).setContentIntent(openApp()).setOnlyAlertOnce(true).setOngoing(true).setShowWhen(content.live).setUsesChronometer(content.live).setChronometerCountDown(down).setCategory(Notification.CATEGORY_STOPWATCH).setVisibility(Notification.VISIBILITY_PRIVATE);
             if (content.live) b.setWhen(content.when);
             if (pending) b.addAction(new Notification.Action.Builder(R.drawable.ic_stat,"处理约定",openApp()).build());
-            else {
-                b.addAction(new Notification.Action.Builder(R.drawable.ic_stat,running ? "暂停" : "继续",action(running ? "pause" : "resume",1)).build());
-                b.addAction(new Notification.Action.Builder(R.drawable.ic_stat,"结束并保存",action("finish",2)).build());
+            else if (a != null) {
+                String roundId = a.optString("roundId");
+                b.addAction(new Notification.Action.Builder(R.drawable.ic_stat,running ? "暂停" : "继续",action(running ? "pause" : "resume",1,roundId)).build());
+                b.addAction(new Notification.Action.Builder(R.drawable.ic_stat,"结束并保存",action("finish",2,roundId)).build());
             }
             return b.build();
         }

@@ -162,17 +162,20 @@ class CtdpCard extends StatelessWidget {
                     ),
                   ),
                   if (reservation['status'] == 'waiting')
-                    Text(
-                      clockText(
-                        state.reservationRemainingMs,
-                        countdown: true,
-                      ).substring(3),
-                      key: const ValueKey('ctdp-reservation-clock'),
-                      style: TextStyle(
-                        fontSize: 23,
-                        fontWeight: FontWeight.w600,
-                        color: p.blue,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    ListenableBuilder(
+                      listenable: controller.timerTicks,
+                      builder: (_, _) => Text(
+                        clockText(
+                          controller.state.reservationRemainingMs,
+                          countdown: true,
+                        ).substring(3),
+                        key: const ValueKey('ctdp-reservation-clock'),
+                        style: TextStyle(
+                          fontSize: 23,
+                          fontWeight: FontWeight.w600,
+                          color: p.blue,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                 ],

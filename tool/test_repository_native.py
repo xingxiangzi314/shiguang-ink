@@ -10,18 +10,19 @@ files={
 'android/content/Context.java': '''package android.content;
 public class Context {
  public static final int MODE_PRIVATE=0;
- private final SharedPreferences prefs=new SharedPreferences();
+ private final SharedPreferences prefs=new SharedPreferences(), progress=new SharedPreferences();
  public Context getApplicationContext(){return this;}
- public SharedPreferences getSharedPreferences(String name,int mode){return prefs;}
+ public SharedPreferences getSharedPreferences(String name,int mode){return "focus_progress".equals(name)?progress:prefs;}
  public Object getContentResolver(){return null;}
 }''',
 'android/content/SharedPreferences.java': '''package android.content;
 public class SharedPreferences {
- private String stored="";
+ private final java.util.Map<String,String> stored=new java.util.HashMap<>();
  public boolean failNextCommit;
- public String getString(String key,String fallback){return stored.isEmpty()?fallback:stored;}
+ public java.util.Map<String,String> getAll(){return new java.util.HashMap<>(stored);}
+ public String getString(String key,String fallback){return stored.getOrDefault(key,fallback);}
  public Editor edit(){return new Editor();}
- public class Editor { private String value; public Editor putString(String k,String v){value=v;return this;}public boolean commit(){if(failNextCommit){failNextCommit=false;return false;}stored=value;return true;} }
+ public class Editor { private String key,value; public Editor putString(String k,String v){key=k;value=v;return this;}public boolean commit(){if(failNextCommit){failNextCommit=false;return false;}stored.put(key,value);return true;} }
 }''',
 'android/os/SystemClock.java': '''package android.os;
 public class SystemClock { public static long value=1000000; public static long elapsedRealtime(){return value;} }''',
@@ -286,6 +287,46 @@ public class RepositoryTest {
   command(r,"start","{}");TestClock.advance(4567);r.checkpoint();android.os.SystemClock.value=1500;
   fresh();r=Repository.get(restored);
   ok(r.elapsed()==4567 && !r.active().getBoolean("running"),"missing boot counter and reset uptime restore last background checkpoint paused");
+  fresh();
+  Context broken=new Context();
+  android.content.SharedPreferences storage=broken.getSharedPreferences("focus",0);
+  String recovery=Repository.get(new Context()).backup();
+  for(String raw:new String[]{"{damaged", "{\"schemaVersion\":2}", "{\"schemaVersion\":1}"}) {
+   storage.edit().putString("state",raw).commit();
+   fresh();r=Repository.get(broken);
+   ok(new JSONObject(r.command("snapshot",new JSONObject())).has("error"),"unreadable states open recovery");
+   ok(new JSONObject(r.command("setting",new JSONObject().put("key","theme").put("value","dark"))).has("error")
+     && raw.equals(storage.getString("state","")) && raw.equals(r.backup()),"raw data retained and exportable");
+   command(r,"restore",new JSONObject().put("data",new JSONObject(recovery)).toString());
+   ok(raw.equals(storage.getString("recovery","")),"explicit restore keeps recovery copy");
+  }
+  storage.edit().putString("state","broken").commit();
+  fresh();r=Repository.get(broken);
+  storage.edit().putString("state",recovery).commit();
+  ok(new JSONObject(r.command("snapshot",new JSONObject())).has("tasks"),"retry reloads repaired storage without restarting");
+  fresh();Context timing=new Context();r=Repository.get(timing);
+  command(r,"start","{\"id\":\"read\"}");
+  String originalRound=r.active().getString("roundId");
+  String beforeProgress=timing.getSharedPreferences("focus",0).getString("state","");
+  TestClock.advance(40000);r.checkpoint();
+  ok(beforeProgress.equals(timing.getSharedPreferences("focus",0).getString("state","")),"checkpoint skips full history write");
+  command(r,"pause","{}");
+  TestClock.now-=300000;
+  command(r,"resume","{}");TestClock.advance(20000);command(r,"finish","{}");
+  JSONObject clockRecord=Repository.validatedBackup(new JSONObject(r.backup())).getJSONArray("sessions").getJSONObject(0);
+  ok(clockRecord.getLong("durationMs")==60000 && clockRecord.getLong("endAt")<=TestClock.now(),"wall rollback preserves time and yields restorable intervals");
+  command(r,"start","{\"id\":\"read\"}");
+  for(String action:new String[]{"pause","finish","resume"}) {
+   ok(new JSONObject(r.notificationCommand(action,originalRound)).has("error") && r.active().getBoolean("running"),"reject stale notification "+action);
+  }
+  ok(new JSONObject(r.notificationCommand("finish",null)).has("error"),"reject legacy action without round");
+  String currentRound=r.active().getString("roundId");
+  fresh();r=Repository.get(timing);
+  ok(!new JSONObject(r.notificationCommand("pause",currentRound)).has("error") && !r.active().getBoolean("running"),"current notification survives process restart");
+  JSONObject booking=new JSONObject().put("ctdp",Ctdp.defaults(TestClock.now()).put("enabled",true).put("reservationEnabled",true).put("reservationMinutes",15));
+  Ctdp.reserve(booking,new JSONObject().put("id","learn").put("title","Audit"),TestClock.now(),86400000L,-1);
+  ok(Ctdp.remaining(booking,TestClock.now()+1200000,1000,-1)==0,"unknown boot count never reuses stale uptime");
+  ok(Ctdp.remaining(booking,TestClock.now()+60000,1000,-1)==840000,"unknown boot count preserves remaining wall time");
   System.out.println("ALL "+checks+" NATIVE REPOSITORY CHECKS PASSED");
  }
 }'''

@@ -36,8 +36,7 @@ void main() {
     await tester.ensureVisible(find.text('关于软件'));
     await tester.tap(find.text('关于软件'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('使用帮助与关于'));
-    await tester.tap(find.text('使用帮助与关于'));
+    await tester.tap(find.text('使用帮助'));
     await tester.pumpAndSettle();
     for (var i = 0; i < 6; i++) {
       await tester.tap(find.byKey(const ValueKey('about-version')));

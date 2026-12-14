@@ -141,7 +141,7 @@ class FocusStatistics {
     List<FocusTask> tasks = const [],
   }) : now = now ?? beijingNow(),
        _tasks = {for (final task in tasks) task.id: task};
-  int get total => sessions.fold(0, (sum, r) => sum + r.durationMs);
+  late final int total = sessions.fold(0, (sum, r) => sum + r.durationMs);
   late final Map<String, int> _taskDurations = _sumTaskDurations();
 
   Map<String, int> _sumTaskDurations() {
@@ -252,21 +252,49 @@ class FocusStatistics {
     return count;
   }
 
-  int inRange(PeriodRange range) => sessions.fold(
-    0,
-    (sum, r) =>
-        sum + overlap(r, beijingEpoch(range.start), beijingEpoch(range.end)),
-  );
-  late final _recentRecords = List<FocusSession>.unmodifiable(
-    [...sessions]..sort((a, b) => b.startAt.compareTo(a.startAt)),
-  );
+  // Keep only the visible period. A different session list, task list or
+  // Beijing date creates a fresh FocusStatistics in the controller.
+  (int, int)? _bounds;
+  late int _periodTotal;
+  late List<FocusSession> _records;
+  late List<Distribution> _distribution;
+
+  void _indexPeriod(PeriodRange range) {
+    final start = beijingEpoch(range.start), end = beijingEpoch(range.end);
+    if (_bounds == (start, end)) return;
+    final records = <FocusSession>[];
+    final totals = <String, Distribution>{};
+    var total = 0;
+    for (final r in sessions) {
+      if (r.startAt >= end || r.endAt <= start) continue;
+      final ms = overlap(r, start, end);
+      if (ms == 0) continue;
+      total += ms;
+      records.add(r);
+      totals[r.taskId] = Distribution(
+        r.taskId,
+        r.title,
+        _tasks[r.taskId]?.color ?? r.color,
+        (totals[r.taskId]?.duration ?? 0) + ms,
+      );
+    }
+    records.sort((a, b) => b.startAt.compareTo(a.startAt));
+    _periodTotal = total;
+    _records = List.unmodifiable(records);
+    _distribution = List.unmodifiable(
+      totals.values.toList()..sort((a, b) => b.duration.compareTo(a.duration)),
+    );
+    _bounds = (start, end);
+  }
+
+  int inRange(PeriodRange range) {
+    _indexPeriod(range);
+    return _periodTotal;
+  }
 
   List<FocusSession> records(PeriodRange range) {
-    final start = beijingEpoch(range.start);
-    final end = beijingEpoch(range.end);
-    return _recentRecords
-        .where((record) => overlap(record, start, end) > 0)
-        .toList();
+    _indexPeriod(range);
+    return _records;
   }
 
   final _planTotals = <FocusPeriod, Map<String, int>>{};
@@ -279,30 +307,31 @@ class FocusStatistics {
   );
 
   List<Distribution> distribution(PeriodRange range) {
-    final totals = <String, Distribution>{};
-    for (final r in sessions) {
-      final ms = overlap(r, beijingEpoch(range.start), beijingEpoch(range.end));
-      if (ms == 0) continue;
-      totals[r.taskId] = Distribution(
-        r.taskId,
-        r.title,
-        _tasks[r.taskId]?.color ?? r.color,
-        (totals[r.taskId]?.duration ?? 0) + ms,
-      );
-    }
-    return totals.values.toList()
-      ..sort((a, b) => b.duration.compareTo(a.duration));
+    _indexPeriod(range);
+    return _distribution;
   }
 
   List<TrendPoint> trend(FocusPeriod period, PeriodRange range) {
     final points = <TrendPoint>[];
+    final visible = records(range);
+    int sumPeriod(PeriodRange bucket) {
+      final start = beijingEpoch(bucket.start), end = beijingEpoch(bucket.end);
+      var total = 0;
+      for (final record in visible) {
+        if (record.startAt < end && record.endAt > start) {
+          total += overlap(record, start, end);
+        }
+      }
+      return total;
+    }
+
     if (period == FocusPeriod.day) {
       for (var hour = 0; hour < 24; hour++) {
         final d = range.start;
         points.add(
           TrendPoint(
             '$hour',
-            inRange(
+            sumPeriod(
               PeriodRange(
                 beijingCalendar(d.year, d.month, d.day, hour),
                 beijingCalendar(d.year, d.month, d.day, hour + 1),
@@ -316,7 +345,7 @@ class FocusStatistics {
         points.add(
           TrendPoint(
             '$month',
-            inRange(
+            sumPeriod(
               PeriodRange(
                 beijingCalendar(range.start.year, month),
                 beijingCalendar(range.start.year, month + 1),
@@ -334,7 +363,7 @@ class FocusStatistics {
             period == FocusPeriod.week
                 ? ['一', '二', '三', '四', '五', '六', '日'][d.weekday - 1]
                 : '${d.day}',
-            inRange(PeriodRange(d, n)),
+            sumPeriod(PeriodRange(d, n)),
           ),
         );
         d = n;

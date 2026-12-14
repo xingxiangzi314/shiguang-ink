@@ -1,55 +1,120 @@
-"""Compile the production haptics class against recording Android doubles."""
-from pathlib import Path
+"""Run the production Kotlin haptics implementation against recording Android doubles."""
 import os
+from pathlib import Path
+import shutil
 import subprocess
+import tempfile
 
 project = Path(__file__).resolve().parent.parent
-root = project / 'build/haptics-checks'
-src, classes = root / 'src', root / 'classes'
+java = Path(os.environ.get('JAVA_HOME', 'C:/Program Files/Java/jdk-17')) / 'bin/java.exe'
+compiler = shutil.which('kotlinc')
+home = Path(os.environ.get('KOTLIN_HOME') or (
+    Path(compiler).resolve().parent.parent if compiler else
+    Path('D:/code/androidstudio/plugins/Kotlin/kotlinc')))
+if not (home / 'lib/kotlin-compiler.jar').exists():
+    raise SystemExit('Set KOTLIN_HOME to the Kotlin compiler directory.')
+
+activity = (project / 'android/app/src/main/kotlin/com/shiguang/focus/MainActivity.kt').read_text(encoding='utf-8')
+imports = [line for line in activity.splitlines() if line.startswith('import android.')]
+production = '\n'.join(['package com.shiguang.focus', *imports, activity[activity.index('object Haptics {'):]])
 files = {
-'android/content/Context.java': '''package android.content;
-public class Context { public static final String VIBRATOR_SERVICE="vibrator";
- public android.os.Vibrator legacy; public android.os.VibratorManager manager; public int calls;
- public <T>T getSystemService(Class<T> c){calls++;return c.cast(manager);}
- public Object getSystemService(String key){calls++;return legacy;} }''',
-'android/os/Build.java': 'package android.os; public class Build { public static class VERSION { public static int SDK_INT=35; } }',
-'android/os/VibratorManager.java': '''package android.os; public class VibratorManager {
- public Vibrator vibrator; public VibratorManager(Vibrator v){vibrator=v;} public Vibrator getDefaultVibrator(){return vibrator;} }''',
-'android/os/VibrationEffect.java': '''package android.os;
-public class VibrationEffect { public static final int DEFAULT_AMPLITUDE=-1;
- public int primitive=-1,amplitude,repeat; public float scale; public long duration; public long[] timings; public int[] amplitudes;
- public static boolean failComposition;
- public static Composition startComposition(){return new Composition();}
- public static class Composition { public static final int PRIMITIVE_LOW_TICK=8,PRIMITIVE_TICK=7;
-  VibrationEffect e=new VibrationEffect(); public Composition addPrimitive(int p,float s){e.primitive=p;e.scale=s;return this;}
-  public VibrationEffect compose(){if(failComposition)throw new UnsupportedOperationException();return e;} }
- public static VibrationEffect createWaveform(long[] t,int[] a,int repeat){VibrationEffect e=new VibrationEffect();e.timings=t;e.amplitudes=a;e.repeat=repeat;for(long x:t)e.duration+=x;return e;}
- public static VibrationEffect createOneShot(long t,int a){VibrationEffect e=new VibrationEffect();e.duration=t;e.amplitude=a;return e;} }''',
-'android/os/Vibrator.java': '''package android.os;
-public class Vibrator { public boolean present=true,amplitudeControl=true,low=true,tick=true,probeFails=false,playFails=false;
- public int count,probes; public VibrationEffect effect; public Object attributes;
- public boolean hasVibrator(){return present;} public boolean hasAmplitudeControl(){return amplitudeControl;}
- public boolean[] arePrimitivesSupported(int... ids){probes++;if(probeFails)throw new UnsupportedOperationException();boolean[] r=new boolean[ids.length];for(int i=0;i<ids.length;i++)r[i]=ids[i]==8?low:tick;return r;}
- public void vibrate(VibrationEffect e,VibrationAttributes a){record(e,a);} public void vibrate(VibrationEffect e,android.media.AudioAttributes a){record(e,a);}
- private void record(VibrationEffect e,Object a){if(playFails)throw new SecurityException();effect=e;attributes=a;count++;} }''',
-'android/os/VibrationAttributes.java': '''package android.os; public class VibrationAttributes {
- public static final int USAGE_MEDIA=19;public int usage; public static class Builder {int u;
- public Builder setUsage(int value){u=value;return this;} public VibrationAttributes build(){VibrationAttributes a=new VibrationAttributes();a.usage=u;return a;} } }''',
-'android/media/AudioAttributes.java': '''package android.media; public class AudioAttributes {
- public static final int USAGE_MEDIA=1,CONTENT_TYPE_SONIFICATION=4;public int usage;
- public static class Builder {int u;public Builder setUsage(int v){u=v;return this;}public Builder setContentType(int v){return this;}
- public AudioAttributes build(){AudioAttributes a=new AudioAttributes();a.usage=u;return a;} } }''',
-'android/util/Log.java': 'package android.util; public class Log { public static int warnings; public static int w(String t,String m,Throwable e){warnings++;return 0;} }',
+    'Haptics.kt': production,
+    'Log.kt': '''package android.util
+object Log { var failures = 0
+    fun w(tag:String, message:String, error:Throwable) { failures++ }
+}''',
+    'Context.kt': '''package android.content
+import android.os.*
+class Context {
+    companion object { const val VIBRATOR_MANAGER_SERVICE="manager"; const val VIBRATOR_SERVICE="legacy" }
+    var calls=0
+    val legacy=Vibrator()
+    val manager=VibratorManager()
+    var available=true
+    fun getSystemService(key:String):Any? {
+        calls++
+        if (!available) return null
+        return if (key==VIBRATOR_SERVICE) legacy else manager
+    }
+}''',
+    'Android.kt': '''package android.os
+object Build { object VERSION { var SDK_INT=35 } }
+class VibratorManager { val defaultVibrator=Vibrator() }
+data class VibrationAttributes(val usage:Int) {
+    companion object { const val USAGE_HARDWARE_FEEDBACK=50 }
+    class Builder {
+        private var usage=0
+        fun setUsage(u:Int)=apply {usage=u}
+        fun build()=VibrationAttributes(usage)
+    }
 }
-for name, code in files.items():
-    path = src / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(code, encoding='utf-8')
-native = project / 'android/app/src/main/java/com/shiguang/focus/Haptics.java'
-(src / 'com/shiguang/focus').mkdir(parents=True, exist_ok=True)
-(src / 'com/shiguang/focus/Haptics.java').write_bytes(native.read_bytes())
-(src / 'com/shiguang/focus/HapticsTest.java').write_bytes((project / 'tests/com/shiguang/focus/HapticsTest.java').read_bytes())
-classes.mkdir(parents=True, exist_ok=True)
-java = Path(os.environ.get('JAVA_HOME', 'C:/Program Files/Java/jdk-17')) / 'bin'
-subprocess.run([str(java/'javac.exe'), '-encoding', 'UTF-8', '-d', str(classes), *map(str, src.rglob('*.java'))], check=True)
-subprocess.run([str(java/'java.exe'), '-cp', str(classes), 'com.shiguang.focus.HapticsTest'], check=True)
+data class VibrationEffect(val effect:Int, val duration:Long=0, val amplitude:Int=0) {
+    companion object {
+        const val EFFECT_TICK=1; const val EFFECT_CLICK=2; const val EFFECT_HEAVY_CLICK=3
+        fun createPredefined(id:Int)=VibrationEffect(id)
+        fun createOneShot(ms:Long, amp:Int)=VibrationEffect(0,ms,amp)
+    }
+}
+class Vibrator {
+    var present=true
+    var fail=false
+    var count=0
+    var effect:VibrationEffect?=null
+    var attributes:VibrationAttributes?=null
+    fun hasVibrator()=present
+    fun vibrate(ms:Long) { vibrate(VibrationEffect(0,ms)) }
+    fun vibrate(e:VibrationEffect, a:VibrationAttributes?=null) {
+        if(fail) throw SecurityException()
+        count++; effect=e; attributes=a
+    }
+}''',
+    'Checks.kt': '''package com.shiguang.focus
+import android.content.Context
+import android.os.*
+import android.util.Log
+fun main() {
+    val ctx=Context()
+    Haptics.perform(ctx,null)
+    Haptics.perform(ctx,"unknown")
+    check(ctx.calls==0)
+    for (sdk in listOf(25,26,28,29,30,31,32,33,35)) {
+        Build.VERSION.SDK_INT=sdk
+        val device=if(sdk>=31) ctx.manager.defaultVibrator else ctx.legacy
+        for ((i,kind) in listOf("selection","light","medium").withIndex()) {
+            val before=device.count
+            Haptics.perform(ctx,kind)
+            check(device.count==before+1)
+            check(device.effect==when {
+                sdk<26 -> VibrationEffect(0,10)
+                sdk<29 -> VibrationEffect(0,listOf(8L,12L,18L)[i],listOf(70,110,160)[i])
+                else -> VibrationEffect(i+1)
+            })
+            check(device.attributes==if(sdk>=33) VibrationAttributes(50) else null)
+        }
+    }
+    val v=ctx.manager.defaultVibrator
+    val before=v.count
+    ctx.available=false
+    Haptics.perform(ctx,"light")
+    ctx.available=true
+    v.present=false
+    Haptics.perform(ctx,"light")
+    v.present=true
+    v.fail=true
+    Haptics.perform(ctx,"light")
+    check(v.count==before && Log.failures==1)
+    println("PASS haptics on 9 SDK levels, unsupported inputs, missing hardware and service failure")
+}''',
+}
+
+(project / 'build').mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(dir=project / 'build') as folder:
+    src = Path(folder)
+    for name, content in files.items():
+        (src / name).write_text(content, encoding='utf-8')
+    classes = src / 'classes'
+    subprocess.run([str(java), '-cp', str(home / 'lib/*'),
+                    'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-kotlin-home', str(home),
+                    '-d', str(classes), *map(str, src.glob('*.kt'))], check=True, timeout=90)
+    subprocess.run([str(java), '-cp', os.pathsep.join([str(classes), str(home / 'lib/kotlin-stdlib.jar')]),
+                    'com.shiguang.focus.ChecksKt'], check=True, timeout=30)
