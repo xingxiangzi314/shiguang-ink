@@ -17,13 +17,16 @@ public class FocusService extends Service {
     };
     @Override public void onCreate() {
         super.onCreate();repo = Repository.get(this);
-        NotificationManager nm = getSystemService(NotificationManager.class);
+        channels(this);
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "shiguang:countdown");wakeLock.setReferenceCounted(false);
+    }
+    private static void channels(Context context) {
+        NotificationManager nm = context.getSystemService(NotificationManager.class);
         NotificationChannel low = new NotificationChannel(TIMER, "专注计时", NotificationManager.IMPORTANCE_LOW);
         low.setDescription("后台计时与暂停、继续、结束控制");low.setSound(null,null);low.setShowBadge(false);nm.createNotificationChannel(low);
         NotificationChannel done = new NotificationChannel(DONE, "专注完成", NotificationManager.IMPORTANCE_DEFAULT);
         done.setDescription("倒计时结束提醒");done.enableVibration(true);nm.createNotificationChannel(done);
-        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "shiguang:countdown");wakeLock.setReferenceCounted(false);
     }
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         // Even a stale notification action must immediately satisfy startForegroundService.
@@ -47,15 +50,13 @@ public class FocusService extends Service {
     }
     private boolean update(boolean force) {
         synchronized (repo) {
-            repo.tick();
-            if (repo.consumeCompletion() && repo.protocol().optJSONObject("pending") == null) completedNotification();
+            reconcile(this, repo);
+            if (force) TimerDeadline.sync(this, repo);
             JSONObject a = repo.active();
             if (a == null && !repo.reservationWaiting()) {
                 releaseWakeLock();
-                boolean wasForeground = foreground;
                 if (foreground) stopForeground(STOP_FOREGROUND_REMOVE);
                 foreground = false;
-                if (wasForeground && repo.protocol().optJSONObject("pending") != null) protocolNotification();
                 stopSelf();return false;
             }
             boolean reservation = repo.reservationWaiting();
@@ -69,7 +70,8 @@ public class FocusService extends Service {
             return true;
         }
     }
-    private PendingIntent openApp() {return PendingIntent.getActivity(this,0,new Intent(this,FocusActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);}
+    private PendingIntent openApp() { return openApp(this); }
+    private static PendingIntent openApp(Context context) {return PendingIntent.getActivity(context,0,new Intent(context,FocusActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);}
     private PendingIntent action(String a, int id) {return PendingIntent.getService(this,id,new Intent(this,FocusService.class).setAction(a),PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);}
     private Notification notification() {
         synchronized (repo) {
@@ -96,19 +98,31 @@ public class FocusService extends Service {
             return b.build();
         }
     }
-    private void completedNotification() {
-        if (!repo.settings().optBoolean("sound",true)) return;
-        try {getSystemService(NotificationManager.class).notify(COMPLETE,new Notification.Builder(this,DONE).setSmallIcon(R.drawable.ic_stat).setColor(0xff087dff).setContentTitle("专注完成，做得很好").setContentText("本次专注已自动保存。站起来走走，给自己一个小休息吧。").setContentIntent(openApp()).setAutoCancel(true).setCategory(Notification.CATEGORY_REMINDER).build());}catch(SecurityException ignored){}
+    // Both the foreground tick and the backup alarm settle through the same durable transaction.
+    static void reconcile(Context context, Repository repo) {
+        synchronized (repo) {
+            repo.tick();
+            boolean completed = repo.consumeCompletion();
+            boolean review = repo.consumeReview();
+            if ((!completed && !review) || repo.hasServiceWork()) return;
+            channels(context);
+            if (review) protocolNotification(context, repo);
+            else completedNotification(context, repo);
+        }
     }
-    private void protocolNotification() {
+    private static void completedNotification(Context context, Repository repo) {
+        if (!repo.settings().optBoolean("sound",true)) return;
+        try {context.getSystemService(NotificationManager.class).notify(COMPLETE,new Notification.Builder(context,DONE).setSmallIcon(R.drawable.ic_stat).setColor(0xff087dff).setContentTitle("专注完成，做得很好").setContentText("本次专注已自动保存。站起来走走，给自己一个小休息吧。").setContentIntent(openApp(context)).setAutoCancel(true).setCategory(Notification.CATEGORY_REMINDER).build());}catch(SecurityException ignored){}
+    }
+    private static void protocolNotification(Context context, Repository repo) {
         JSONObject p = repo.protocol().optJSONObject("pending");
         if (p == null) return;
         boolean completion = "completion".equals(p.optString("type"));
         try {
-            getSystemService(NotificationManager.class).notify(103,new Notification.Builder(this,repo.settings().optBoolean("sound",true) ? DONE : TIMER)
+            context.getSystemService(NotificationManager.class).notify(103,new Notification.Builder(context,repo.settings().optBoolean("sound",true) ? DONE : TIMER)
                 .setSmallIcon(R.drawable.ic_stat).setColor(0xff087dff).setContentTitle(completion ? "本轮时长已保存，等待确认" : "预约未启动，等待判定")
                 .setContentText(completion ? "确认遵守本轮约定后，专注链再增加节点。" : "打开拾光，处理本次预约的例外或断链。")
-                .setContentIntent(openApp()).setVisibility(Notification.VISIBILITY_PRIVATE).setOnlyAlertOnce(true).setAutoCancel(true).build());
+                .setContentIntent(openApp(context)).setVisibility(Notification.VISIBILITY_PRIVATE).setOnlyAlertOnce(true).setAutoCancel(true).build());
         } catch (SecurityException ignored) {}
     }
     private void releaseWakeLock() {if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();}

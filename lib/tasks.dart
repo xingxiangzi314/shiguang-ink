@@ -791,16 +791,14 @@ class _FocusScreenState extends State<FocusScreen> {
           : '已暂停';
       final header = Row(
         children: [
-          Tooltip(
-            message: '时钟样式',
-            child: OutlinedButton(
-              key: styleButton,
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(70, 40),
-                side: BorderSide(color: p.line),
-              ),
-              onPressed: c.busy ? null : _showStyleMenu,
-              child: Icon(style.icon, size: 22),
+          IconButton(
+            key: styleButton,
+            tooltip: '时钟样式',
+            onPressed: c.busy ? null : _showStyleMenu,
+            icon: Icon(style.icon, size: 23, color: p.ink),
+            style: IconButton.styleFrom(
+              minimumSize: const Size.square(48),
+              backgroundColor: Colors.transparent,
             ),
           ),
           const SizedBox(width: 10),

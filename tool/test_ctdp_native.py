@@ -521,6 +521,20 @@ public class CtdpTest {
   command(r,"start",new JSONObject().put("continueFrom",partId));
   ok(paperId.equals(r.active().getString("taskThreadId"))&&paper.equals(r.active().getString("goal")),
       "continuing an unfinished manual link keeps the original target");
+  fresh();Context coldStart=new Context();r=Repository.get(coldStart);
+  command(r,"ctdpConfigure",new JSONObject().put("enabled",true).put("focusMinutes",1).put("reservationMinutes",1));
+  command(r,"ctdpReserve");
+  ok(r.deadlineElapsed()==android.os.SystemClock.value+60000,"reservation sets a recoverable alarm deadline");
+  TestClock.advance(5000);
+  command(r,"start",new JSONObject().put("goal","After process restart"));
+  long expectedEnd=TestClock.now+60000;
+  TestClock.advance(90000);fresh();r=Repository.get(coldStart);r.tick();
+  JSONObject recoveredPending=c(r).getJSONObject("pending");
+  ok("completion".equals(recoveredPending.getString("type"))&&recoveredPending.getLong("at")==expectedEnd,
+    "late CTDP countdown recovery uses actual deadline and requires confirmation");
+  fresh();r=Repository.get(coldStart);r.tick();
+  ok(state(r).getJSONArray("sessions").length()==1&&c(r).getJSONObject("main").getInt("count")==0,
+    "recovery does not add duplicate records or grant an unconfirmed node");
   System.out.println("ALL "+checks+" CTDP CHECKS PASSED; preview snapshots exported");
  }
 }'''

@@ -21,8 +21,7 @@ public final class Repository {
     private final Context ctx;
     private final SharedPreferences prefs;
     private JSONObject state;
-    private boolean completed;
-    private long lastCheckpoint;
+    private boolean completed, reviewDue;
     private long widgetDataRevision;
     private static final long MAX_UP = 24L * 60 * 60 * 1000;
     private static final List<String> TASK_ICONS = Arrays.asList("book", "read", "language", "code", "pen", "coffee");
@@ -49,7 +48,7 @@ public final class Repository {
             }
             JSONObject a = active();
             // A powered-off device is not study time. Recover only the last checkpoint.
-            if (a != null && a.optBoolean("running") && a.optInt("bootCount", -1) != bootCount()) {
+            if (a != null && a.optBoolean("running") && lostClock(a)) {
                 long elapsed = Math.max(a.optLong("baseMs"), a.optLong("checkpointMs"));
                 append(a, Math.max(0, elapsed - a.optLong("baseMs")));
                 a.put("baseMs", elapsed); a.put("running", false);
@@ -58,7 +57,28 @@ public final class Repository {
             }
         } catch (Exception ignored) {}
     }
-    private int bootCount() { return Settings.Global.getInt(ctx.getContentResolver(), "boot_count", -1); }
+    private int bootCount() {
+        try { return Settings.Global.getInt(ctx.getContentResolver(), "boot_count", -1); }
+        catch (SecurityException ignored) { return -1; }
+    }
+    private boolean lostClock(JSONObject a) {
+        int before = a.optInt("bootCount", -1), current = bootCount();
+        if (before >= 0 && current >= 0) return before != current;
+        // Some ROMs omit boot_count. A fresh uptime must not erase the saved progress.
+        long last = a.optLong("startedElapsed") + Math.max(0, a.optLong("checkpointMs") - a.optLong("baseMs"));
+        long now = SystemClock.elapsedRealtime();
+        return now < last || Math.abs((System.currentTimeMillis() - a.optLong("startedAt"))
+            - (now - a.optLong("startedElapsed"))) > 120000L;
+    }
+    // Absolute monotonic deadline is unchanged by a process restart or a wall-clock adjustment.
+    public synchronized long deadlineElapsed() {
+        JSONObject a = active();
+        if (a != null && a.optBoolean("running"))
+            return a.optLong("startedElapsed") + Math.max(0, limit(a) - a.optLong("baseMs"));
+        if (!reservationWaiting()) return 0;
+        long now = SystemClock.elapsedRealtime();
+        return now + Ctdp.remaining(state, System.currentTimeMillis(), now, bootCount());
+    }
     private static JSONObject object(String value) { try {return new JSONObject(value);}catch(Exception e){throw new IllegalStateException(e);} }
     private static JSONObject defaultsBase() {
         return object("{\"schemaVersion\":1,\"selectedTaskId\":\"learn\",\"active\":null,\"sessions\":[],\"settings\":{\"goal\":120,\"dial\":\"rain\",\"oled\":false,\"theme\":\"system\",\"sound\":true,\"hapticsEnabled\":true,\"keepAwake\":false,\"promptFocusGoal\":false},\"tasks\":[{\"id\":\"learn\",\"title\":\"深度学习\",\"color\":\"#087dff\",\"icon\":\"book\",\"mode\":\"down\",\"minutes\":25,\"done\":false},{\"id\":\"read\",\"title\":\"阅读与思考\",\"color\":\"#8b70e8\",\"icon\":\"read\",\"mode\":\"up\",\"minutes\":25,\"done\":false},{\"id\":\"english\",\"title\":\"英语练习\",\"color\":\"#ed9b45\",\"icon\":\"language\",\"mode\":\"down\",\"minutes\":30,\"done\":false}]}");
@@ -100,12 +120,14 @@ public final class Repository {
             JSONObject record = new JSONObject().put("id", "s" + UUID.randomUUID()).put("taskId", a.getString("taskId")).put("title", a.getString("title")).put("goal", a.optString("goal", "")).put("color", a.getString("color")).put("mode", a.getString("mode")).put("startAt", segments.getJSONObject(0).getLong("start")).put("endAt", segments.getJSONObject(segments.length() - 1).getLong("end")).put("durationMs", ms).put("segments", segments);
             Ctdp.copyTaskThread(a, record);
             sessions().put(record);
-            Ctdp.finished(state, a, record, System.currentTimeMillis());
+            Ctdp.finished(state, a, record, ms == limit(a) ? record.getLong("endAt") : System.currentTimeMillis());
         }
         state.put("active", JSONObject.NULL);
         widgetDataRevision++;
     }
-    public synchronized void tick() {
+    public synchronized void checkpoint() { tick(true); }
+    public synchronized void tick() { tick(false); }
+    private void tick(boolean leaving) {
         try {
             long now = System.currentTimeMillis(), realtime = SystemClock.elapsedRealtime();
             boolean waiting = Ctdp.waiting(state);
@@ -127,20 +149,19 @@ public final class Repository {
                     widgetDataRevision = revisionBefore;
                     throw ex;
                 }
-                if (timerFinished) {
-                    completed = true;
-                    HeatmapWidget.requestUpdate(ctx);
-                }
-            } else if (running && realtime - lastCheckpoint >= 30000) {
+                completed = timerFinished;
+                reviewDue = reservationExpired || protocol().optJSONObject("pending") != null;
+                if (timerFinished) HeatmapWidget.requestUpdate(ctx);
+            } else if (running && effective - a.optLong("checkpointMs") >= (leaving ? 1 : 30000)) {
                 Object previous = a.opt("checkpointMs");
                 a.put("checkpointMs", effective);
                 try { save(); }
                 catch (Exception ex) { a.put("checkpointMs", previous); throw ex; }
-                lastCheckpoint = realtime;
             }
         } catch (Exception ex) { android.util.Log.e("Focus", "Timer checkpoint failed", ex); }
     }
     public synchronized boolean consumeCompletion() { boolean c = completed; completed = false; return c; }
+    public synchronized boolean consumeReview() { boolean due = reviewDue; reviewDue = false; return due; }
     public synchronized String snapshot() throws Exception {
         tick();
         String stored = state.toString();
@@ -456,6 +477,8 @@ public final class Repository {
                 default: throw new IllegalArgumentException("未知操作");
             }
             save();
+            if (a != null && active() == null && Ctdp.active(a)
+                    && protocol().optJSONObject("pending") != null) reviewDue = true;
             if ("finish".equals(cmd) || "editSession".equals(cmd) || "addSession".equals(cmd) || "deleteSession".equals(cmd) || "restore".equals(cmd) || "reset".equals(cmd)
                 || ("setting".equals(cmd) && "theme".equals(p.optString("key")))) HeatmapWidget.requestUpdate(ctx);
             return snapshot();

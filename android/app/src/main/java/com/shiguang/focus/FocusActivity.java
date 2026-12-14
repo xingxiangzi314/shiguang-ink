@@ -62,7 +62,6 @@ public final class FocusActivity extends MainActivity {
         readWidgetIntent(getIntent());
         super.onCreate(state);
         applyAppearance();
-        if (repo.hasServiceWork()) updateService();
     }
     @Override public void configureFlutterEngine(FlutterEngine engine) {
         super.configureFlutterEngine(engine);
@@ -85,6 +84,7 @@ public final class FocusActivity extends MainActivity {
                         try {
                             JSONObject arguments = new JSONObject(params == null ? "{}" : params);
                             JSONObject payload = new JSONObject(repo.command(name, arguments));
+                            if (!payload.has("error") && !"snapshot".equals(name)) TimerDeadline.sync(this, repo);
                             boolean refreshSettingsNotification = "setting".equals(name) && !"theme".equals(arguments.optString("key"));
                             runOnUiThread(() -> {
                                 if (payload.has("error")) {result.error("command", payload.optString("error"), null);return;}
@@ -231,7 +231,16 @@ public final class FocusActivity extends MainActivity {
         super.onRequestPermissionsResult(request,permissions,grants);
         if (request == 70 && (grants.length == 0 || grants[0] != PackageManager.PERMISSION_GRANTED)) message("通知未开启，完成提醒可能无法显示。可在系统设置中开启。");
     }
-    @Override protected void onResume() {super.onResume();applyAppearance();HeatmapWidget.requestUpdate(this);}
+    @Override protected void onResume() {
+        super.onResume();
+        applyAppearance();
+        if (repo.hasServiceWork()) updateService();
+        HeatmapWidget.requestUpdate(this);
+    }
+    @Override protected void onStop() {
+        worker.execute(repo::checkpoint);
+        super.onStop();
+    }
     @Override public void onConfigurationChanged(Configuration config) {super.onConfigurationChanged(config);applyAppearance();if (immersive) getWindow().getDecorView().post(this::syncSystemBars);HeatmapWidget.requestUpdate(this);}
     @Override public void cleanUpFlutterEngine(FlutterEngine engine) {
         if (accessibility != null) accessibility.removeTouchExplorationStateChangeListener(explorationListener);

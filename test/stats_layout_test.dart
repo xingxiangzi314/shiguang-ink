@@ -63,10 +63,10 @@ void main() {
         matching: find.textContaining(RegExp(r'^\d+月$')),
       );
       expect(months, findsNWidgets(12));
-      expect(
-        tester.getTopLeft(months.first).dy,
-        greaterThan(tester.getBottomLeft(cells.last).dy),
-      );
+      final monthGap =
+          tester.getTopLeft(months.first).dy -
+          tester.getBottomLeft(cells.last).dy;
+      expect(monthGap, closeTo(1.5, 0.1));
       final button = find.byKey(const ValueKey('view-focus-heatmap'));
       expect(find.textContaining('年专注热力图'), findsNothing);
       expect(

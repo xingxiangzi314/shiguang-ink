@@ -205,6 +205,32 @@ ThemeData focusTheme(Brightness brightness) {
   );
 }
 
+AppBar secondaryPageBar(BuildContext context, String title) {
+  final colors = AppColors.of(context);
+  return AppBar(
+    backgroundColor: colors.background,
+    surfaceTintColor: Colors.transparent,
+    scrolledUnderElevation: 0,
+    centerTitle: true,
+    leadingWidth: 72,
+    leading: Center(
+      child: HeaderAction(
+        icon: Icons.chevron_left_rounded,
+        label: '返回',
+        onTap: () => Navigator.pop(context),
+      ),
+    ),
+    title: Text(
+      title,
+      style: TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        color: colors.ink,
+      ),
+    ),
+  );
+}
+
 class Surface extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;

@@ -277,33 +277,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-const _appVersion = '2.4';
-
-AppBar _settingsBar(BuildContext context, String title) {
-  final colors = AppColors.of(context);
-  return AppBar(
-    backgroundColor: colors.background,
-    surfaceTintColor: Colors.transparent,
-    scrolledUnderElevation: 0,
-    centerTitle: true,
-    leadingWidth: 72,
-    leading: Center(
-      child: HeaderAction(
-        icon: Icons.chevron_left_rounded,
-        label: '返回',
-        onTap: () => Navigator.pop(context),
-      ),
-    ),
-    title: Text(
-      title,
-      style: TextStyle(
-        fontSize: 18,
-        fontWeight: FontWeight.w700,
-        color: colors.ink,
-      ),
-    ),
-  );
-}
+const _appVersion = '2.4-a1';
 
 class _TimerPreferences extends StatelessWidget {
   const _TimerPreferences({required this.controller});
@@ -311,7 +285,7 @@ class _TimerPreferences extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: _settingsBar(context, '计时与反馈'),
+    appBar: secondaryPageBar(context, '计时与反馈'),
     body: SafeArea(
       top: false,
       child: ListenableBuilder(
@@ -401,7 +375,7 @@ class _AboutPage extends StatelessWidget {
     final colors = AppColors.of(context);
     final gap = (MediaQuery.sizeOf(context).height * .07).clamp(24.0, 64.0);
     return Scaffold(
-      appBar: _settingsBar(context, '关于软件'),
+      appBar: secondaryPageBar(context, '关于软件'),
       body: SafeArea(
         top: false,
         child: SingleChildScrollView(

@@ -41,6 +41,7 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_heatmap_info" />
         </receiver>
+        <receiver android:name=".TimerDeadline" android:exported="false" />
         <service android:name=".FocusService" android:exported="false" android:foregroundServiceType="specialUse" android:stopWithTask="false">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-initiated study focus stopwatch and countdown with persistent notification controls and completion reminder" />
         </service>

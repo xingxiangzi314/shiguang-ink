@@ -83,32 +83,31 @@ public class RepositoryTest {
   legacy.getJSONArray("sessions").put(new JSONObject().put("id","legacy-short").put("taskId","learn").put("title","Legacy").put("color","#087dff").put("mode","up").put("startAt",begin).put("endAt",begin+5000).put("durationMs",5000).put("segments",new JSONArray().put(new JSONObject().put("start",begin).put("end",begin+5000))));
   ok(Repository.validatedBackup(legacy).getJSONArray("sessions").length()==legacy.getJSONArray("sessions").length(),"legacy short records remain importable");
 
-  ok(r.settings().getInt("hapticStrength")==35,"new and reset settings default to gentle strength");
+  ok(r.settings().getBoolean("hapticsEnabled"),"new and reset settings enable haptics");
   ok(!r.settings().getBoolean("promptFocusGoal"),"ordinary goal prompt defaults to off");
   command(r,"setting","{\"key\":\"promptFocusGoal\",\"value\":true}");
-  command(r,"setting","{\"key\":\"hapticStrength\",\"value\":72}");fresh();r=Repository.get(context);
-  ok(r.settings().getInt("hapticStrength")==72,"strength survives process reload");
+  command(r,"setting","{\"key\":\"hapticsEnabled\",\"value\":false}");fresh();r=Repository.get(context);
+  ok(!r.settings().getBoolean("hapticsEnabled"),"haptics preference survives process reload");
   ok(r.settings().getBoolean("promptFocusGoal"),"ordinary goal prompt survives process reload");
   JSONObject exported=snapshot(r);
   ok(Repository.validatedBackup(exported).getJSONObject("settings").getBoolean("promptFocusGoal"),"backup restores enabled ordinary goal prompt");
   ok(new JSONObject(r.command("setting",new JSONObject().put("key","promptFocusGoal").put("value","true"))).has("error")&&r.settings().getBoolean("promptFocusGoal"),"goal prompt rejects non-boolean settings");
-  ok(Repository.validatedBackup(exported).getJSONObject("settings").getInt("hapticStrength")==72,"backup round trip preserves strength");
-  JSONObject oldBackup=new JSONObject(exported.toString());oldBackup.getJSONObject("settings").remove("hapticStrength");oldBackup.getJSONObject("settings").remove("promptFocusGoal");
-  ok(Repository.validatedBackup(oldBackup).getJSONObject("settings").getInt("hapticStrength")==35,"old backups gain default strength");
+  ok(!Repository.validatedBackup(exported).getJSONObject("settings").getBoolean("hapticsEnabled"),"backup round trip preserves haptics preference");
+  JSONObject oldBackup=new JSONObject(exported.toString());oldBackup.getJSONObject("settings").remove("hapticsEnabled");oldBackup.getJSONObject("settings").remove("promptFocusGoal");
+  ok(Repository.validatedBackup(oldBackup).getJSONObject("settings").getBoolean("hapticsEnabled"),"old backups default to enabled haptics");
   ok(!Repository.validatedBackup(oldBackup).getJSONObject("settings").getBoolean("promptFocusGoal"),"old backups default the goal prompt to off");
   for(Object invalid:new Object[]{0,101,35.5,"60"}){
-   String failed=r.command("setting",new JSONObject().put("key","hapticStrength").put("value",invalid));
-   ok(new JSONObject(failed).has("error")&&r.settings().getInt("hapticStrength")==72,"invalid strength rejected atomically: "+invalid);
+   String failed=r.command("setting",new JSONObject().put("key","hapticsEnabled").put("value",invalid));
+   ok(new JSONObject(failed).has("error")&&!r.settings().getBoolean("hapticsEnabled"),"invalid haptics setting rejected atomically: "+invalid);
    JSONObject badStrength=new JSONObject(exported.toString());badStrength.getJSONObject("settings").put("hapticStrength",invalid);
-   boolean rejected=false;try{Repository.validatedBackup(badStrength);}catch(Exception expected){rejected=true;}
-   ok(rejected,"malformed backup strength rejected: "+invalid);
+   ok(!Repository.validatedBackup(badStrength).getJSONObject("settings").has("hapticStrength"),"discard obsolete hapticStrength: "+invalid);
   }
   int oldCount=oldBackup.getJSONArray("sessions").length();
   context.getSharedPreferences("focus",0).edit().putString("state",oldBackup.toString()).commit();fresh();r=Repository.get(context);
-  ok(r.settings().getInt("hapticStrength")==35&&snapshot(r).getJSONArray("sessions").length()==oldCount,"old installation migration preserves records");
+  ok(r.settings().getBoolean("hapticsEnabled")&&snapshot(r).getJSONArray("sessions").length()==oldCount,"old installation migration preserves records");
   ok(!r.settings().getBoolean("promptFocusGoal"),"old installation gains an off goal prompt without losing records");
   command(r,"setting","{\"key\":\"promptFocusGoal\",\"value\":true}");
-  command(r,"reset","{}");ok(r.settings().getInt("hapticStrength")==35,"reset restores default strength");
+  command(r,"reset","{}");ok(r.settings().getBoolean("hapticsEnabled"),"reset enables haptics");
   ok(!r.settings().getBoolean("promptFocusGoal"),"reset turns the ordinary goal prompt off");
 
   HeatmapWidget.updates=0;
@@ -261,6 +260,32 @@ public class RepositoryTest {
   r.tick();
   JSONArray saved=snapshot(r).getJSONArray("sessions");
   ok(r.active()==null&&saved.length()==1&&saved.getJSONObject(0).getString("goal").isEmpty()&&r.consumeCompletion()&&!r.consumeCompletion(),"retry saves the goal-less record and reports completion exactly once");
+  fresh();Context restored=new Context();r=Repository.get(restored);
+  command(r,"start","{}");
+  long due=r.deadlineElapsed();
+  TestClock.advance(12001);r.checkpoint();
+  TestClock.advance(30001);fresh();r=Repository.get(restored);
+  ok(r.elapsed()==42002 && r.deadlineElapsed()==due,"running countdown restores elapsed time and its original deadline after process death");
+  command(r,"pause","{}");
+  TestClock.advance(1800000);fresh();r=Repository.get(restored);r.tick();
+  ok(r.elapsed()==42002 && r.deadlineElapsed()==0,"stale alarm and a long process outage cannot advance a paused timer");
+  command(r,"resume","{}");
+  ok(r.deadlineElapsed()==due+1800000,"resume moves deadline only by the pause duration");
+  TestClock.advance(1900000);fresh();r=Repository.get(restored);r.tick();r.tick();
+  JSONObject recovered=snapshot(r).getJSONArray("sessions").getJSONObject(0);
+  ok(recovered.getLong("durationMs")==1500000 && recovered.getLong("endAt")-recovered.getLong("startAt")==3300000
+    && recovered.getJSONArray("segments").length()==2 && r.deadlineElapsed()==0,
+    "late delivery saves only time before deadline, preserving the paused gap");
+  fresh();r=Repository.get(restored);r.tick();
+  ok(snapshot(r).getJSONArray("sessions").length()==1,"replayed alarm after restart never duplicates the record");
+  command(r,"select",new JSONObject().put("id","read").toString());command(r,"start","{}");
+  TestClock.advance(71005);TestClock.now+=3600000;fresh();r=Repository.get(restored);
+  ok(r.elapsed()==71005 && r.active().getBoolean("running"),"stopwatch survives process loss and wall clock changes");
+  TestClock.now-=3600000;command(r,"discard","{}");
+  android.provider.Settings.Global.boot=-1;
+  command(r,"start","{}");TestClock.advance(4567);r.checkpoint();android.os.SystemClock.value=1500;
+  fresh();r=Repository.get(restored);
+  ok(r.elapsed()==4567 && !r.active().getBoolean("running"),"missing boot counter and reset uptime restore last background checkpoint paused");
   System.out.println("ALL "+checks+" NATIVE REPOSITORY CHECKS PASSED");
  }
 }'''

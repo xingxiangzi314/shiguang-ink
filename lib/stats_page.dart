@@ -837,17 +837,14 @@ class _HeatmapState extends State<Heatmap> {
                           p,
                           pitch,
                         ),
-                      SizedBox(
-                        height: 18,
-                        child: Align(
-                          alignment: Alignment.bottomCenter,
-                          child: Text(
-                            _monthLabel(start, week),
-                            style: TextStyle(fontSize: 8, color: p.muted),
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.visible,
-                          ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1.5),
+                        child: Text(
+                          _monthLabel(start, week),
+                          style: TextStyle(fontSize: 8, color: p.muted),
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.visible,
                         ),
                       ),
                     ],

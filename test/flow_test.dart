@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiguang_focus/models.dart';
+import 'package:shiguang_focus/day_timeline.dart';
+import 'package:shiguang_focus/ui.dart';
 import 'package:shiguang_focus/statistics.dart';
 import 'package:shiguang_focus/tasks.dart';
 import 'package:shiguang_focus/task_follow_up.dart';
@@ -125,35 +127,93 @@ void main() {
     await tester.pumpAndSettle();
     final track = find.byKey(const ValueKey('day-time-track'));
     final rect = tester.getRect(track);
-    await tester.tapAt(rect.centerLeft + Offset(rect.width * 8.25 / 24, 0));
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text('专注时间轴'), findsOneWidget);
+    expect(rect.height, greaterThan(rect.width));
+    final early = find.byKey(const ValueKey('timeline-slice-0'));
+    final late = find.byKey(const ValueKey('timeline-slice-1'));
+    expect(tester.getTopLeft(early).dy, lessThan(tester.getTopLeft(late).dy));
+    expect(find.text('复习 8'), findsOneWidget);
+    expect(find.text('复习 18'), findsOneWidget);
+    bool selected(Finder row) => tester
+        .widget<Semantics>(
+          find
+              .ancestor(
+                of: row,
+                matching: find.byWidgetPredicate(
+                  (w) => w is Semantics && w.properties.selected != null,
+                ),
+              )
+              .first,
+        )
+        .properties
+        .selected!;
+    expect(selected(early), isTrue);
+    await tester.dragFrom(rect.center, Offset(0, rect.height * .31));
     await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.text('复习 8'),
-      ),
-      findsOneWidget,
-    );
-    await tester.dragFrom(rect.center, Offset(rect.width * .3, 0));
+    expect(selected(late), isTrue);
+    await tester.tapAt(rect.topCenter + Offset(0, rect.height * .34));
     await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.text('复习 18'),
-      ),
-      findsOneWidget,
-    );
+    expect(selected(early), isTrue);
+    await tester.tap(late);
+    await tester.pumpAndSettle();
+    expect(selected(late), isTrue);
     await tester.tap(find.byTooltip('前一天'));
     await tester.pumpAndSettle();
     expect(find.text('当天暂无专注记录'), findsOneWidget);
     await tester.tap(find.byTooltip('后一天'));
     await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.text('复习 18'),
+    expect(find.text('复习 18'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('open-day-timeline')), findsOneWidget);
+  });
+
+  testWidgets('小屏幕靠近午夜的密集时段不会重叠，横屏仍能看最后一段', (tester) async {
+    final date = beijingCalendar(2026, 12, 12);
+    final start = beijingEpoch(date) + 23 * Duration.millisecondsPerHour;
+    final stats = FocusStatistics([
+      FocusSession(
+        id: 'late',
+        taskId: 'a',
+        title: '数学',
+        color: '#000000',
+        mode: 'up',
+        goal: '整理今天的错题和复习明天的小测验',
+        startAt: start,
+        endAt: start + 3600000,
+        durationMs: 1800000,
+        segments: List.generate(
+          10,
+          (i) => TimeSegment(
+            start + 360000 * i + 180000,
+            start + 360000 * (i + 1),
+          ),
+        ),
       ),
-      findsOneWidget,
+    ]);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: focusTheme(Brightness.dark),
+        home: DayTimelinePage(stats: stats, initial: date),
+      ),
     );
+    await tester.pumpAndSettle();
+    Rect row(int n) =>
+        tester.getRect(find.byKey(ValueKey('timeline-slice-$n')));
+    for (var i = 1; i < 10; i++) {
+      expect(row(i).top, greaterThan(row(i - 1).bottom));
+    }
+    tester.view.physicalSize = const Size(640, 320);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('timeline-slice-9')));
+    await tester.pumpAndSettle();
+    expect(row(9).bottom, lessThanOrEqualTo(320));
+    expect(find.textContaining('24:00'), findsWidgets);
+    expect(tester.takeException(), isNull);
   });
 }
