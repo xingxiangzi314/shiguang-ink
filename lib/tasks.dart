@@ -8,6 +8,7 @@ import 'ctdp_ui.dart';
 import 'focus_toggle.dart';
 import 'models.dart';
 import 'statistics.dart';
+import 'task_progress.dart';
 
 import 'focus_goal_dialog.dart';
 import 'ui.dart';
@@ -116,13 +117,51 @@ Future<bool> _deleteTask(
 
 class TodoPage extends StatefulWidget {
   final FocusController controller;
-  const TodoPage({super.key, required this.controller});
+  final VoidCallback onContinued;
+  const TodoPage({
+    super.key,
+    required this.controller,
+    required this.onContinued,
+  });
   @override
   State<TodoPage> createState() => _TodoPageState();
 }
 
-class _TodoPageState extends State<TodoPage> {
+class _TodoPageState extends State<TodoPage> with TickerProviderStateMixin {
   bool showDone = false;
+  final _finishing = <String, ({int index, AnimationController motion})>{};
+
+  @override
+  void dispose() {
+    for (final row in _finishing.values) {
+      row.motion.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _toggleTask(FocusTask task, int? index) async {
+    if (c.busy || _finishing.containsKey(task.id)) return;
+    final animate =
+        index != null && !task.done && !MediaQuery.disableAnimationsOf(context);
+    if (animate) {
+      _finishing[task.id] = (
+        index: index,
+        motion: AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 320),
+        ),
+      );
+    }
+    final ok = await c.command('doneTask', {'id': task.id});
+    if (!mounted || !animate) return;
+    // Commit immediately. Only the outgoing visual row waits for the animation.
+    final motion = _finishing[task.id]!.motion;
+    if (ok) await motion.forward();
+    if (!mounted) return;
+    setState(() => _finishing.remove(task.id));
+    motion.dispose();
+  }
+
   FocusController get c => widget.controller;
   void _openEditor([FocusTask? task]) {
     if (c.busy) return;
@@ -140,7 +179,14 @@ class _TodoPageState extends State<TodoPage> {
     final goalMs = s.settings.goal * 60000;
     final ratio = (stats.today / goalMs).clamp(0.0, 1.0);
     final tasks = s.tasks.where((t) => !t.done).toList();
-    final done = s.tasks.where((t) => t.done).toList();
+    final done = s.tasks
+        .where((t) => t.done && !_finishing.containsKey(t.id))
+        .toList();
+    for (final task in s.tasks.where(
+      (t) => t.done && _finishing.containsKey(t.id),
+    )) {
+      tasks.insert(_finishing[task.id]!.index.clamp(0, tasks.length), task);
+    }
     return PageLayout(
       storageKey: const PageStorageKey('todo-scroll'),
       header: PageHeader(
@@ -153,6 +199,10 @@ class _TodoPageState extends State<TodoPage> {
         ),
       ),
       children: [
+        if (s.ctdp.enabled) ...[
+          CtdpCard(controller: c, onStart: () => toggleFocus(context, c)),
+          const SizedBox(height: 12),
+        ],
         Surface(
           key: const ValueKey('today-focus'),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
@@ -228,10 +278,15 @@ class _TodoPageState extends State<TodoPage> {
             ],
           ),
         ),
-        if (s.ctdp.enabled) ...[
-          const SizedBox(height: 12),
-          CtdpCard(controller: c, onStart: () => toggleFocus(context, c)),
-        ],
+        if (s.ctdp.enabled && s.active == null)
+          if (c.followUps.latestAvailable(s) case final record?) ...[
+            const SizedBox(height: 12),
+            ResumeTaskCard(
+              controller: c,
+              record: record,
+              onStarted: widget.onContinued,
+            ),
+          ],
         const SizedBox(height: 20),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -257,7 +312,7 @@ class _TodoPageState extends State<TodoPage> {
           itemCount: tasks.length,
           onReorderStart: (_) => c.feedback(),
           onReorderItem: (from, to) {
-            if (from == to || c.busy) return;
+            if (from == to || c.busy || _finishing.isNotEmpty) return;
             final ids = tasks.map((t) => t.id).toList();
             ids.insert(to, ids.removeAt(from));
             c.command('sortTasks', {'ids': ids});
@@ -328,6 +383,44 @@ class _TodoPageState extends State<TodoPage> {
     int? index,
     bool draggable = false,
   }) {
+    if (task.done && index != null) {
+      final motion = _finishing[task.id]!.motion;
+      return AnimatedBuilder(
+        key: ValueKey(task.id),
+        animation: motion,
+        builder: (context, _) {
+          final t = motion.value;
+          final fade = const Interval(
+            .50,
+            1,
+            curve: Curves.easeInOut,
+          ).transform(t);
+          return ClipRect(
+            child: Align(
+              heightFactor: 1 - fade,
+              child: Opacity(
+                opacity: 1 - fade,
+                child: Transform.scale(
+                  scale: 1 - .035 * Curves.easeOutBack.transform(t),
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: IgnorePointer(
+                      child: _taskRow(
+                        context,
+                        task,
+                        stats.durationForTask(task.id),
+                        draggable ? index : null,
+                        completion: t,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
     final locked =
         c.state.active?.taskId == task.id ||
         c.state.ctdp.reservation?['taskId'] == task.id;
@@ -370,6 +463,7 @@ class _TodoPageState extends State<TodoPage> {
           task,
           stats.durationForTask(task.id),
           draggable ? index : null,
+          taskIndex: index,
         ),
       ),
     );
@@ -379,8 +473,10 @@ class _TodoPageState extends State<TodoPage> {
     BuildContext context,
     FocusTask task,
     int total,
-    int? dragIndex,
-  ) {
+    int? dragIndex, {
+    double? completion,
+    int? taskIndex,
+  }) {
     final s = c.state, p = AppColors.of(context);
     final active = s.active?.taskId == task.id;
     final running = active && s.active!.running;
@@ -396,7 +492,7 @@ class _TodoPageState extends State<TodoPage> {
           if (dragIndex != null)
             ReorderableDelayedDragStartListener(
               index: dragIndex,
-              enabled: !c.busy,
+              enabled: !c.busy && _finishing.isEmpty,
               child: SizedBox(
                 width: 36,
                 height: 48,
@@ -437,7 +533,7 @@ class _TodoPageState extends State<TodoPage> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  if (!task.done) ...[
+                  if (!task.done || completion != null) ...[
                     const SizedBox(height: 4),
                     Text(
                       '${active ? (running ? '专注中' : '已暂停') : timing}  ·  累计 ${durationText(total).replaceAll(" ", "")}',
@@ -450,7 +546,7 @@ class _TodoPageState extends State<TodoPage> {
               ),
             ),
           ),
-          if (!task.done)
+          if (!task.done || completion != null)
             IconButton(
               tooltip: running
                   ? '暂停${task.title}'
@@ -470,19 +566,28 @@ class _TodoPageState extends State<TodoPage> {
             tooltip: task.done ? '恢复${task.title}' : '完成${task.title}',
             onPressed: locked || c.busy
                 ? null
-                : () => c.command('doneTask', {'id': task.id}),
+                : () => _toggleTask(task, taskIndex),
             icon: task.done
-                ? Container(
-                    width: 23,
-                    height: 23,
-                    decoration: BoxDecoration(
-                      color: p.done,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.check_rounded,
-                      color: Colors.white,
-                      size: 18,
+                ? Transform.scale(
+                    scale: completion == null
+                        ? 1
+                        : .55 +
+                              .45 *
+                                  Curves.easeOutBack.transform(
+                                    (completion * 2.5).clamp(0.0, 1.0),
+                                  ),
+                    child: Container(
+                      width: 23,
+                      height: 23,
+                      decoration: BoxDecoration(
+                        color: p.done,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.check_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      ),
                     ),
                   )
                 : Icon(
@@ -564,11 +669,15 @@ class FocusScreen extends StatefulWidget {
   final FocusController controller;
   final bool compact;
   final VoidCallback? onToggleControls;
+  final Key? dialKey;
+  final Animation<double>? deskTransition;
   const FocusScreen({
     super.key,
     required this.controller,
     this.compact = false,
     this.onToggleControls,
+    this.dialKey,
+    this.deskTransition,
   });
   @override
   State<FocusScreen> createState() => _FocusScreenState();
@@ -682,23 +791,17 @@ class _FocusScreenState extends State<FocusScreen> {
           : '已暂停';
       final header = Row(
         children: [
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(70, 40),
-              side: BorderSide(color: p.line),
+          Tooltip(
+            message: '时钟样式',
+            child: OutlinedButton(
+              key: styleButton,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(70, 40),
+                side: BorderSide(color: p.line),
+              ),
+              onPressed: c.busy ? null : _showStyleMenu,
+              child: Icon(style.icon, size: 22),
             ),
-            onPressed: () => c.openStatisticsDate(dayKey(beijingNow())),
-            child: const Tooltip(
-              message: '今日专注记录',
-              child: Icon(Icons.history_rounded, size: 22),
-            ),
-          ),
-          const SizedBox(width: 4),
-          IconButton(
-            key: styleButton,
-            tooltip: '时钟样式',
-            icon: Icon(style.icon, size: 22),
-            onPressed: c.busy ? null : _showStyleMenu,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -817,18 +920,27 @@ class _FocusScreenState extends State<FocusScreen> {
             behavior: HitTestBehavior.opaque,
             onTap: active == null || custom ? null : switchDial,
             child: SizedBox(
+              key: widget.dialKey,
               height: custom ? 218 : 112,
-              child: Center(
-                child: AnimatedSwitcher(
-                  duration: duration,
-                  child: custom
-                      ? FocusDial(state: s, key: ValueKey(style))
-                      : cloud
-                      ? _RainProgress(
-                          progress: s.focusProgress,
-                          duration: duration,
-                        )
-                      : ClockDigits(state: s, size: 82, centered: true),
+              // The moving dial owns the whole transition. Never crossfade two clocks.
+              child: AnimatedBuilder(
+                animation: widget.deskTransition ?? kAlwaysDismissedAnimation,
+                builder: (_, child) => Opacity(
+                  opacity: (widget.deskTransition?.value ?? 0) == 0 ? 1 : 0,
+                  child: child,
+                ),
+                child: Center(
+                  child: AnimatedSwitcher(
+                    duration: duration,
+                    child: custom
+                        ? FocusDial(state: s, key: ValueKey(style))
+                        : cloud
+                        ? _RainProgress(
+                            progress: s.focusProgress,
+                            duration: duration,
+                          )
+                        : ClockDigits(state: s, size: 82, centered: true),
+                  ),
                 ),
               ),
             ),

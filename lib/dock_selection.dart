@@ -34,6 +34,12 @@ class _DockIconState extends State<DockIcon>
     value: 1,
   );
   late double target = widget.selected ? 1 : 0;
+  bool holding = false;
+
+  void setHolding(bool value) {
+    if (value != holding) setState(() => holding = value);
+  }
+
   double startFill = 0, startLift = 0, peak = 0;
 
   double get fill {
@@ -84,12 +90,22 @@ class _DockIconState extends State<DockIcon>
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.of(context);
+    final expand = holding && !MediaQuery.disableAnimationsOf(context);
     final idle = colors.blend(0xff999999, 0xff888888);
     return Semantics(
       button: true,
       selected: widget.selected,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onLongPressDown: widget.onLongPress == null
+            ? null
+            : (_) => setHolding(true),
+        onLongPressCancel: widget.onLongPress == null
+            ? null
+            : () => setHolding(false),
+        onLongPressEnd: widget.onLongPress == null
+            ? null
+            : (_) => setHolding(false),
         onLongPress: widget.onLongPress,
         onTap: () {
           if (widget.selected) animate(.55);
@@ -103,50 +119,58 @@ class _DockIconState extends State<DockIcon>
           child: SizedBox(
             height: 50,
             child: Center(
-              child: AnimatedBuilder(
-                animation: motion,
-                builder: (context, _) {
-                  final weight = fill;
-                  final bounce = lift;
-                  return Transform.translate(
-                    offset: Offset(0, -2 * bounce),
-                    child: Transform.scale(
-                      scale: 1 + .15 * bounce,
-                      child: Stack(
-                        key: ValueKey('dock-icon-${widget.label}'),
-                        alignment: Alignment.center,
-                        children: [
-                          if (widget.progress case final progress?)
-                            SizedBox.square(
-                              dimension: 32,
-                              child: CircularProgressIndicator(
-                                key: const ValueKey('dock-focus-progress'),
-                                semanticsLabel: '专注进度',
-                                value: progress,
-                                strokeWidth: 2.3,
-                                strokeCap: StrokeCap.round,
-                                backgroundColor: colors.line,
-                                color: colors.ink,
+              child: AnimatedScale(
+                scale: expand ? 1.72 : 1,
+                alignment: const Alignment(0, .65),
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : Duration(milliseconds: expand ? 480 : 200),
+                curve: expand ? Curves.easeInOut : Curves.easeOutCubic,
+                child: AnimatedBuilder(
+                  animation: motion,
+                  builder: (context, _) {
+                    final weight = fill;
+                    final bounce = lift;
+                    return Transform.translate(
+                      offset: Offset(0, -2 * bounce),
+                      child: Transform.scale(
+                        scale: 1 + .15 * bounce,
+                        child: Stack(
+                          key: ValueKey('dock-icon-${widget.label}'),
+                          alignment: Alignment.center,
+                          children: [
+                            if (widget.progress case final progress?)
+                              SizedBox.square(
+                                dimension: 32,
+                                child: CircularProgressIndicator(
+                                  key: const ValueKey('dock-focus-progress'),
+                                  semanticsLabel: '专注进度',
+                                  value: progress,
+                                  strokeWidth: 2.3,
+                                  strokeCap: StrokeCap.round,
+                                  backgroundColor: colors.line,
+                                  color: colors.ink,
+                                ),
                               ),
-                            ),
 
-                          if (weight < 1)
-                            Icon(
-                              widget.outline,
-                              size: widget.progress == null ? 26 : 23,
-                              color: idle.withValues(alpha: 1 - weight),
-                            ),
-                          if (weight > 0)
-                            Icon(
-                              widget.filled,
-                              size: widget.progress == null ? 26 : 23,
-                              color: colors.ink.withValues(alpha: weight),
-                            ),
-                        ],
+                            if (weight < 1)
+                              Icon(
+                                widget.outline,
+                                size: widget.progress == null ? 26 : 23,
+                                color: idle.withValues(alpha: 1 - weight),
+                              ),
+                            if (weight > 0)
+                              Icon(
+                                widget.filled,
+                                size: widget.progress == null ? 26 : 23,
+                                color: colors.ink.withValues(alpha: weight),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
             ),
           ),

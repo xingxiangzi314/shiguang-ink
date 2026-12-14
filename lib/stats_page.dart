@@ -124,7 +124,12 @@ class _StatsPageState extends State<StatsPage> {
                   _metric(
                     context,
                     '专注次数',
-                    _value(context, c.state.sessions.length, '次'),
+                    _rolling(
+                      context,
+                      c.state.sessions.length,
+                      _value(context, c.state.sessions.length, '次'),
+                    ),
+                    alignment: Alignment.centerLeft,
                   ),
                   const SizedBox(width: 8),
                   _metric(
@@ -138,6 +143,7 @@ class _StatsPageState extends State<StatsPage> {
                     context,
                     '日均时长',
                     _duration(context, stats.dailyAverage),
+                    alignment: Alignment.centerRight,
                   ),
                 ],
               ),
@@ -150,9 +156,11 @@ class _StatsPageState extends State<StatsPage> {
         Surface(
           key: const ValueKey('statistics-heatmap'),
           radius: 20,
-          padding: EdgeInsets.symmetric(
-            horizontal: 18,
-            vertical: compact ? 8 : 14,
+          padding: EdgeInsets.fromLTRB(
+            18,
+            compact ? 8 : 14,
+            18,
+            compact ? 5 : 8,
           ),
           child: Heatmap(
             year: anchor.year,
@@ -194,7 +202,7 @@ class _StatsPageState extends State<StatsPage> {
 
   Future<void> _showFocusHeatmap() async {
     c.feedback();
-    await showDialog<void>(
+    await showFocusDialog<void>(
       context: context,
       builder: (context) =>
           FocusHeatmapDialog(days: c.statistics.days, selected: anchor),
@@ -355,22 +363,57 @@ class _StatsPageState extends State<StatsPage> {
     String label,
     Widget value, {
     int flex = 10,
+    Alignment alignment = Alignment.center,
   }) => Expanded(
     flex: flex,
     child: Column(
       children: [
-        SizedBox(height: 27, child: Center(child: value)),
+        SizedBox(
+          height: 27,
+          child: Align(alignment: alignment, child: value),
+        ),
         const SizedBox(height: 1),
-        Text(
-          label,
-          style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
+        Align(
+          alignment: alignment,
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 11, color: AppColors.of(context).muted),
+          ),
         ),
       ],
     ),
   );
 }
 
-Widget _duration(BuildContext context, int ms, {double size = 20}) {
+Widget _rolling(BuildContext context, int value, Widget child) {
+  if (MediaQuery.disableAnimationsOf(context)) return child;
+  return ClipRect(
+    child: AnimatedSwitcher(
+      duration: focusToggleTime,
+      reverseDuration: focusPaneTime,
+      transitionBuilder: (child, animation) => AnimatedBuilder(
+        animation: animation,
+        child: child,
+        builder: (_, child) {
+          final entering = animation.status != AnimationStatus.reverse;
+          final t = entering
+              ? focusEaseOut.transform(animation.value)
+              : 1 - focusEaseOut.transform(1 - animation.value);
+          return FractionalTranslation(
+            translation: Offset(0, (entering ? 1 : -1) * (1 - t)),
+            child: Opacity(opacity: t, child: child),
+          );
+        },
+      ),
+      child: KeyedSubtree(key: ValueKey(value), child: child),
+    ),
+  );
+}
+
+Widget _duration(BuildContext context, int ms, {double size = 20}) =>
+    _rolling(context, ms, _durationValue(context, ms, size));
+
+Widget _durationValue(BuildContext context, int ms, double size) {
   if (ms >= 3600000) {
     return HoursMinutesText(milliseconds: ms, numberSize: size, unitSize: 10);
   }
@@ -607,7 +650,11 @@ class _DistributionChartState extends State<DistributionChart> {
           ),
         ),
         const SizedBox(width: 4),
-        Text(label, style: TextStyle(fontSize: 12, color: p.muted)),
+        _rolling(
+          context,
+          percent.round(),
+          Text(label, style: TextStyle(fontSize: 12, color: p.muted)),
+        ),
       ],
     );
   }
@@ -648,13 +695,15 @@ class _RingPainter extends CustomPainter {
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = thickness;
-    if (values.isEmpty || values.first >= 1) {
+    // Expose the empty track while slices grow from, or shrink back to, zero.
+    final filled = values.fold<double>(0, (sum, share) => sum + share);
+    if (filled < .999 || values.first >= 1) {
       canvas.drawCircle(
         center,
         radius,
-        paint..color = values.isEmpty ? colors.well : colors.ink,
+        paint..color = filled < .999 ? colors.well : colors.ink,
       );
-      return;
+      if (values.isEmpty || values.first >= 1) return;
     }
     var angle = -math.pi / 2;
     for (final (index, share) in values.indexed) {
@@ -777,16 +826,6 @@ class _HeatmapState extends State<Heatmap> {
                   width: pitch,
                   child: Column(
                     children: [
-                      SizedBox(
-                        height: 18,
-                        child: Text(
-                          _monthLabel(start, week),
-                          style: TextStyle(fontSize: 8, color: p.muted),
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.visible,
-                        ),
-                      ),
                       for (var day = 0; day < 7; day++)
                         _cell(
                           beijingCalendar(
@@ -798,6 +837,19 @@ class _HeatmapState extends State<Heatmap> {
                           p,
                           pitch,
                         ),
+                      SizedBox(
+                        height: 18,
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Text(
+                            _monthLabel(start, week),
+                            style: TextStyle(fontSize: 8, color: p.muted),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.visible,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),

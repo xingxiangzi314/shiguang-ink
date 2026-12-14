@@ -40,21 +40,33 @@ void main() {
         matching: find.byType(FittedBox),
       );
       expect(values, findsNWidgets(3));
-      final center = tester.getCenter(summary).dx;
+      final anchors = [
+        tester.getTopLeft(find.text('累计专注')).dx,
+        tester.getCenter(summary).dx,
+        tester.getTopRight(find.textContaining('连续 ')).dx,
+      ];
       for (final (i, label) in labels.indexed) {
         final value = tester.getRect(values.at(i));
         final caption = tester.getRect(find.text(label));
         expect(value.bottom, lessThan(caption.top));
-        expect(value.center.dx, closeTo(caption.center.dx, .1));
+        for (final rect in [value, caption]) {
+          final x = [rect.left, rect.center.dx, rect.right][i];
+          expect(x, closeTo(anchors[i], .1));
+        }
         expect(value.center.dy, closeTo(tester.getCenter(values.first).dy, .1));
       }
-      expect(tester.getCenter(values.at(1)).dx, closeTo(center, .1));
-      expect(
-        center - tester.getCenter(values.first).dx,
-        closeTo(tester.getCenter(values.last).dx - center, .1),
-      );
 
       final grid = find.byType(Heatmap);
+      final cells = find.descendant(of: grid, matching: find.byType(Tooltip));
+      final months = find.descendant(
+        of: grid,
+        matching: find.textContaining(RegExp(r'^\d+月$')),
+      );
+      expect(months, findsNWidgets(12));
+      expect(
+        tester.getTopLeft(months.first).dy,
+        greaterThan(tester.getBottomLeft(cells.last).dy),
+      );
       final button = find.byKey(const ValueKey('view-focus-heatmap'));
       expect(find.textContaining('年专注热力图'), findsNothing);
       expect(

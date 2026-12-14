@@ -9,10 +9,11 @@ import 'ui.dart';
 Future<bool> continueFocusTask(
   BuildContext context,
   FocusController c,
-  FocusSession record,
-) async {
+  FocusSession record, {
+  bool quickStart = false,
+}) async {
   if (c.busy || c.goalPromptOpen) return false;
-  if (!TaskFollowUps(c.state).canContinue(record)) {
+  if (!c.followUps.canContinue(record)) {
     c.message('请从任务的最新未完成记录续做');
     return false;
   }
@@ -27,6 +28,10 @@ Future<bool> continueFocusTask(
   if (!c.state.tasks.any((task) => task.id == record.taskId && !task.done)) {
     c.message('原任务分类已完成或删除，无法续做');
     return false;
+  }
+  if (quickStart) {
+    if (c.followUps.latestAvailable(c.state)?.id != record.id) return false;
+    return c.command('start', {'continueFrom': record.id});
   }
   final result = record.taskResult!;
   c.goalPromptOpen = true;
@@ -45,6 +50,101 @@ Future<bool> continueFocusTask(
         await c.command('start', {'continueFrom': record.id});
   } finally {
     c.goalPromptOpen = false;
+  }
+}
+
+class ResumeTaskCard extends StatelessWidget {
+  const ResumeTaskCard({
+    super.key,
+    required this.controller,
+    required this.record,
+    required this.onStarted,
+  });
+  final FocusController controller;
+  final FocusSession record;
+  final VoidCallback onStarted;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppColors.of(context);
+    final progress = controller.followUps.progressFor(record.id)?.progress;
+    final elapsed =
+        progress?.rounds.fold<int>(0, (sum, r) => sum + r.durationMs) ??
+        record.durationMs;
+    final result = record.taskResult!;
+    final title =
+        progress?.goal ??
+        record.taskThreadGoal ??
+        result['plannedGoal'] as String? ??
+        record.goalTitle;
+    return Surface(
+      radius: 20,
+      padding: const EdgeInsets.fromLTRB(18, 15, 14, 15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '继续上次任务',
+                  style: TextStyle(fontSize: 12, color: p.muted),
+                ),
+              ),
+              Text(
+                '累计 ${durationText(elapsed)}',
+                style: TextStyle(fontSize: 11, color: p.muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      '上轮完成 · ${result['completedWork'] ?? record.goalTitle}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: p.muted),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              IconButton.filled(
+                key: const ValueKey('quick-resume-task'),
+                tooltip: '开始续做',
+                icon: RoundedPlayIcon(progress: 0, size: 22, color: p.card),
+                onPressed: controller.busy
+                    ? null
+                    : () async {
+                        final started = await continueFocusTask(
+                          context,
+                          controller,
+                          record,
+                          quickStart: true,
+                        );
+                        if (started) onStarted();
+                      },
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -87,6 +187,7 @@ class TaskProgressLink extends StatelessWidget {
 Future<void> _showTaskProgress(BuildContext context, TaskProgress progress) =>
     showModalBottomSheet<void>(
       context: context,
+      sheetAnimationStyle: focusModalStyle(context),
       isScrollControlled: true,
       useSafeArea: true,
       constraints: BoxConstraints(

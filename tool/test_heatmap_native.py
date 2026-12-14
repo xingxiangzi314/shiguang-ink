@@ -76,8 +76,8 @@ public class HeatmapTest {
   } finally {java.util.TimeZone.setDefault(originalZone);}
   ok(HeatmapModel.todayAt(Instant.parse("2026-10-31T15:59:59Z")).equals(LocalDate.of(2026,10,31)),"before Beijing month boundary");
   ok(HeatmapModel.todayAt(Instant.parse("2026-10-31T16:00:00Z")).equals(LocalDate.of(2026,11,1)),"Beijing midnight changes month");
-  ok(new HeatmapModel.Month(LocalDate.of(2026,10,26)).title().equals("10月热力"),"specific month title");
-  ok(new HeatmapModel.Month(LocalDate.of(2027,1,1)).title().equals("1月热力"),"title updates across year boundary");
+  ok(new HeatmapModel.Month(LocalDate.of(2026,10,26)).title().equals("10月专注"),"specific month title");
+  ok(new HeatmapModel.Month(LocalDate.of(2027,1,1)).title().equals("1月专注"),"title updates across year boundary");
   for(String bad:new String[]{"shiguang://heatmap/2026-02-30","shiguang://heatmap/2026-10-27","shiguang://heatmap/2026-10-26?x=1","evil://heatmap/2026-10-26",null})
    ok(HeatmapModel.launchDate(bad,today)==null,"reject invalid widget URI "+bad);
   ok(HeatmapModel.launchDate("shiguang://heatmap/2024-02-29",today).equals(LocalDate.of(2024,2,29)),"valid date deep link");
@@ -88,19 +88,19 @@ public class HeatmapTest {
    java.util.HashSet<Integer> colors=new java.util.HashSet<>();
    for(int i=0;i<=5;i++)colors.add(HeatmapWidget.color(i,dark));
    ok(colors.size()==6,"six distinct shades, dark="+dark);
-   ok(HeatmapWidget.color(5,dark)==(dark?0xff409aff:0xff087dff),"top band equals app blue, dark="+dark);
+   ok(HeatmapWidget.color(5,dark)==(dark?0xfffafafa:0xff080808),"top band equals app ink, dark="+dark);
   }
   HeatmapReferenceLayout normal=new HeatmapReferenceLayout(220,164,5);
   ok(!normal.compact,"standard reference card uses regular cells");
   ok(new HeatmapReferenceLayout(220,140,6).compact,"six week small card adapts cell corners");
   ok(!new HeatmapReferenceLayout(180,110,4).compact,"short February keeps regular cells");
   ok(new HeatmapReferenceLayout(180,110,5).compact,"minimum five week card adapts cell corners");
-  ok(Math.abs((normal.padX+normal.gapX)/normal.width-58f/906)<0.0001,"calendar horizontal inset follows reference");
-  boolean readable=true;for(int weeks=4;weeks<=6;weeks++){HeatmapReferenceLayout m=new HeatmapReferenceLayout(180,110,weeks);readable&=m.day>0&&m.day<m.cellHeight;}
+  ok(Math.abs((normal.padX+normal.gapX)/normal.width-0.0575f)<0.0001,"calendar horizontal inset follows reference");
+  boolean readable=true;for(int weeks=4;weeks<=6;weeks++){HeatmapReferenceLayout m=new HeatmapReferenceLayout(180,110,weeks);readable&=m.day>=6.3f&&m.day*1.4f<m.cellHeight;}
   ok(readable,"minimum card retains room for date numbers across four to six weeks");
   JSONArray demo=new JSONArray();int[] demoDays={5,9,10,11,12,13,15,16,17,20,21,22,23};int[] demoMinutes={120,180,180,480,180,54,360,360,360,360,360,180,360};
   for(int i=0;i<demoDays.length;i++){long begin=LocalDate.of(2026,10,demoDays[i]).atStartOfDay(zone).toInstant().toEpochMilli();demo.put(records(begin,begin+demoMinutes[i]*60000L).getJSONObject(0));}
-  ok(HeatmapModel.month(demo,today).total==3534*60000L,"month summary uses the same records as blue heatmap");
+  ok(HeatmapModel.month(demo,today).total==3534*60000L,"month summary uses the same records as heatmap");
   java.util.HashSet<Integer> backgroundIds=new java.util.HashSet<>();
   for(boolean compact:new boolean[]{false,true})for(boolean dark:new boolean[]{false,true})for(boolean selected:new boolean[]{false,true})for(int level=0;level<=5;level++)backgroundIds.add(HeatmapTiles.background(level,dark,selected,compact));
   ok(backgroundIds.size()==48,"all theme and density background states have explicit resources");
@@ -169,7 +169,11 @@ cell=ET.parse(res/'layout/widget_heatmap_cell_reference.xml').getroot()
 assert cell.get(a+'layout_width')=='0dp' and cell.get(a+'layout_weight')=='1'
 ids={item.get(a+'id') for item in layout.iter()}
 assert {'@+id/widget_title','@+id/widget_stats','@+id/widget_hours','@+id/widget_minutes','@+id/widget_weekdays'}.issubset(ids)
-assert layout.get(a+'weightSum')=='572'
+assert layout.get(a+'weightSum')=='100'
+assert [v.get(a+'layout_weight') for v in layout]==['17','12','71']
+assert layout[0].get(a+'orientation')=='horizontal'
+assert layout[0][0].get(a+'id')=='@+id/widget_title'
+assert info.get(a+'initialLayout')=='@layout/widget_heatmap_reference_system'
 print('Reference title, live month summary, weekday header and calendar rows verified.')
 for theme in ['light','dark']:
     themed=ET.parse(res/'layout'/f'widget_heatmap_reference_{theme}.xml').getroot()
@@ -185,16 +189,28 @@ print('Theme-specific roots retain identical geometry; cells start with matching
 
 import json
 palette=json.loads((root/'preview.json').read_text(encoding='utf-8'))['colors']
+def check_tile(shape,level,dark,today,compact):
+    expected=palette[int(dark)][level]
+    ink='#fafafa' if dark else '#080808'
+    if today and level>=3:
+        outer,inner=shape.findall('item')
+        assert outer.find('shape/solid').get(a+'color')==ink
+        assert inner.find('shape/stroke').get(a+'color')==('#202020' if dark else '#ffffff')
+        assert inner.find('shape/solid').get(a+'color')==expected
+        shape=outer.find('shape')
+    else:
+        assert shape.find('solid').get(a+'color')==expected
+        assert (shape.find('stroke') is not None)==today
+        if today:assert shape.find('stroke').get(a+'color')==ink
+    assert shape.find('corners').get(a+'radius')==('3dp' if compact else '4dp')
+    assert expected[1:3]==expected[3:5]==expected[5:7]
 for compact in [False,True]:
     for dark in [False,True]:
         for today in [False,True]:
             for level in range(6):
                 name=f'widget_day_{"compact" if compact else "normal"}_{"dark" if dark else "light"}_{"today" if today else "plain"}_{level}.xml'
                 shape=ET.parse(res/'drawable'/name).getroot()
-                assert shape.find('solid').get(a+'color')==palette[int(dark)][level]
-                assert shape.find('corners').get(a+'radius')==('3dp' if compact else '4dp')
-                assert (shape.find('stroke') is not None)==today
-                if today:assert shape.find('stroke').get(a+'color')=='#FFFFFF'
+                check_tile(shape,level,dark,today,compact)
 print('All 48 native backgrounds match the live palette and fixed corner radii.')
 
 # Resolve the same cached alias under both launcher configurations without a new
@@ -208,17 +224,17 @@ for dark in [False,True]:
             for level in range(6):
                 name=f'widget_day_{"compact" if compact else "normal"}_system_{"today" if today else "plain"}_{level}'
                 shape=ET.parse(res/'drawable'/(aliases[name].split('/')[-1]+'.xml')).getroot()
-                assert shape.find('solid').get(a+'color')==palette[int(dark)][level]
-                assert (shape.find('stroke') is not None)==today
+                check_tile(shape,level,dark,today,compact)
     assert {x.get('name'):x.text for x in resources.findall('color')}=={
-        'widget_system_title':'#f3f4f8' if dark else '#000000',
-        'widget_system_ink':'#f3f4f8' if dark else '#191c22',
-        'widget_system_muted':'#9ba2af' if dark else '#9b9b9b',
+        'widget_system_title':'#fafafa' if dark else '#080808',
+        'widget_system_ink':'#fafafa' if dark else '#080808',
+        'widget_system_muted':'#acacac' if dark else '#686868',
+        'widget_system_inverse':'#080808' if dark else '#ffffff',
     }
 system_layout=ET.parse(res/'layout/widget_heatmap_reference_system.xml').getroot()
 assert system_layout.get(a+'background')=='@drawable/widget_reference_system'
 assert all(item.get(a+'textColor','').startswith('@color/widget_system_') for item in system_layout.iter('TextView'))
-for suffix,tone in [('', '@color/widget_system_ink'),('_future','@color/widget_system_muted'),('_high','#ffffff')]:
+for suffix,tone in [('', '@color/widget_system_ink'),('_future','@color/widget_system_muted'),('_high','@color/widget_system_inverse')]:
     system_cell=ET.parse(res/'layout'/f'widget_heatmap_cell_system{suffix}.xml').getroot()
     assert next(system_cell.iter('TextView')).get(a+'textColor')==tone
 print('Cached host-adaptive resources resolve all palette states in day and night without a new app snapshot.')

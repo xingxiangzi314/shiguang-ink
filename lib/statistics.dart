@@ -91,6 +91,46 @@ class TrendPoint {
   const TrendPoint(this.label, this.duration);
 }
 
+typedef FocusSlice = ({FocusSession record, int start, int end});
+
+class DayTimeline {
+  DayTimeline(this.start, this.slices);
+  final int start;
+  final List<FocusSlice> slices;
+  static const hour = Duration.millisecondsPerHour;
+  static const day = Duration.millisecondsPerDay;
+
+  // Bucket by Beijing wall-clock hour, excluding every pause.
+  late final int? peakHour = _peak();
+  int? _peak() {
+    final totals = List.filled(24, 0);
+    for (final slice in slices) {
+      var offset = slice.start - start;
+      while (offset < slice.end - start) {
+        final h = offset ~/ hour;
+        final next = math.min((h + 1) * hour, slice.end - start);
+        totals[h] += next - offset;
+        offset = next;
+      }
+    }
+    return slices.isEmpty ? null : totals.indexOf(totals.reduce(math.max));
+  }
+
+  int nearest(double fraction) {
+    final point = start + (day * fraction.clamp(0.0, 1.0)).round();
+    int best = 0, distance = day;
+    for (final (i, slice) in slices.indexed) {
+      if (point >= slice.start && point < slice.end) return i;
+      final gap = math.max(slice.start - point, point - slice.end);
+      if (gap < distance) {
+        best = i;
+        distance = gap;
+      }
+    }
+    return best;
+  }
+}
+
 class FocusStatistics {
   final List<FocusSession> sessions;
   final DateTime now;
@@ -152,6 +192,52 @@ class FocusStatistics {
       }
     }
     return result;
+  }
+
+  DayTimeline timeline(DateTime date) {
+    final start = beijingEpoch(dayStart(date));
+    final end = start + DayTimeline.day;
+    final slices = <FocusSlice>[];
+    for (final record in sessions) {
+      if (record.startAt >= end || record.endAt <= start) continue;
+      for (final part in record.segments) {
+        final from = math.max(start, part.start);
+        final to = math.min(end, part.end);
+        if (from < to) slices.add((record: record, start: from, end: to));
+      }
+    }
+    slices.sort((a, b) => a.start.compareTo(b.start));
+    return DayTimeline(start, slices);
+  }
+
+  // Count an hour at most once per day, using total focus as the tie breaker.
+  late final int? frequentHour = _frequentHour();
+  int? _frequentHour() {
+    final days = List.generate(24, (_) => <int>{});
+    final totals = List.filled(24, 0);
+    const hour = DayTimeline.hour;
+    for (final record in sessions) {
+      for (final part in record.segments) {
+        var t = part.start;
+        while (t < part.end) {
+          final bucket = t ~/ hour;
+          final h = (bucket + beijingOffset.inHours) % 24;
+          final next = math.min(part.end, (bucket + 1) * hour);
+          days[h].add(bucket);
+          totals[h] += next - t;
+          t = next;
+        }
+      }
+    }
+    int? best;
+    for (var h = 0; h < 24; h++) {
+      if (totals[h] == 0) continue;
+      if (best == null ||
+          days[h].length > days[best].length ||
+          (days[h].length == days[best].length && totals[h] > totals[best]))
+        best = h;
+    }
+    return best;
   }
 
   int get today => days[dayKey(now)] ?? 0;

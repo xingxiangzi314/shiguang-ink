@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'controller.dart';
+import 'day_timeline.dart';
 import 'ctdp_models.dart';
 import 'ctdp_task_result.dart';
 import 'ctdp_ui.dart';
@@ -32,7 +33,6 @@ class FocusRecordsSection extends StatefulWidget {
 class _FocusRecordsSectionState extends State<FocusRecordsSection> {
   int recordLimit = 10;
   FocusController get c => widget.controller;
-  ({FocusState snapshot, TaskFollowUps index})? _taskIndex;
 
   @override
   void didUpdateWidget(FocusRecordsSection oldWidget) {
@@ -43,25 +43,12 @@ class _FocusRecordsSectionState extends State<FocusRecordsSection> {
     }
   }
 
-  TaskFollowUps get _followUps {
-    final state = c.state;
-    final cached = _taskIndex;
-    if (cached != null &&
-        identical(cached.snapshot.sessions, state.sessions) &&
-        identical(cached.snapshot.ctdp, state.ctdp)) {
-      return cached.index;
-    }
-    final index = TaskFollowUps(state);
-    _taskIndex = (snapshot: state, index: index);
-    return index;
-  }
-
   @override
   Widget build(BuildContext context) {
     final range = widget.range;
     final records = c.statistics.records(range);
     final visible = records.take(recordLimit).toList(growable: false);
-    final followUps = _followUps;
+    final followUps = c.followUps;
     final graph = TaskBranchLayout([
       for (final record in visible) followUps.branch(record.id),
     ]);
@@ -87,6 +74,32 @@ class _FocusRecordsSectionState extends State<FocusRecordsSection> {
                   style: TextStyle(fontSize: 11, color: p.muted),
                 ),
               ),
+              TextButton.icon(
+                key: const ValueKey('open-day-timeline'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
+                  textStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                icon: const Icon(Icons.view_timeline_outlined, size: 17),
+                label: const Text('时间轴'),
+                onPressed: () {
+                  c.feedback();
+                  final last = range.end.subtract(const Duration(days: 1));
+                  final date = records.isEmpty
+                      ? widget.selectedDate
+                      : beijingTime(records.first.endAt - 1);
+                  showDayTimeline(
+                    context,
+                    c.statistics,
+                    date.isAfter(last) ? last : date,
+                  );
+                },
+              ),
+              const SizedBox(width: 4),
               HeaderAction(
                 key: const ValueKey('add-focus-record'),
                 icon: Icons.add_rounded,
@@ -265,7 +278,7 @@ class _FocusRecordsSectionState extends State<FocusRecordsSection> {
       await showProtocolReview(context, c);
       return;
     }
-    final followUps = _followUps;
+    final followUps = c.followUps;
     final canContinue = followUps.canContinue(record);
     final progress = followUps.progressFor(record.id);
     final targets =
@@ -274,6 +287,7 @@ class _FocusRecordsSectionState extends State<FocusRecordsSection> {
         : followUps.linkTargetsFor(record);
     final action = await showModalBottomSheet<String>(
       context: context,
+      sheetAnimationStyle: focusModalStyle(context),
       isScrollControlled: true,
       useSafeArea: true,
       constraints: BoxConstraints(
@@ -410,7 +424,7 @@ class _FocusRecordsSectionState extends State<FocusRecordsSection> {
     FocusSession record,
     List<FocusSession> targets,
   ) async {
-    final target = await showDialog<FocusSession>(
+    final target = await showFocusDialog<FocusSession>(
       context: context,
       builder: (ctx) => SimpleDialog(
         title: const Text('关联到已有目标'),

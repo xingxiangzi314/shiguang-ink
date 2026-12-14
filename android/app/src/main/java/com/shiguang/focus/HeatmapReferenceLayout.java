@@ -1,20 +1,27 @@
 package com.shiguang.focus;
 
-/** Geometry follows the approved 906 x 674 reference card, in widget dp. */
+/** Dimensions in dp. The XML splits the available height between header, weekdays and weeks. */
 final class HeatmapReferenceLayout {
     final float width, height, padX, padTop, padBottom, gapX, gapY;
     final float title, number, unit, weekday, day, cellHeight;
     final boolean compact;
+
     HeatmapReferenceLayout(int requestedWidth, int requestedHeight, int weeks) {
         width = requestedWidth > 0 ? requestedWidth : 220;
         height = requestedHeight > 0 ? requestedHeight : 164;
-        float sx = width / 906f, sy = height / 674f, font = Math.min(sx,sy);
-        gapX = Math.max(1,7.5f*sx);gapY = Math.max(1,8*sy);
-        padX = 50.5f*sx;padTop = 52*sy;padBottom = 50*sy;
-        cellHeight = (height-padTop-padBottom)*372/572/weeks - 2*gapY;
-        compact = cellHeight < 12;
-        title = Math.max(7.5f,46*font);number = Math.max(10,64*font);
-        unit = Math.max(5,30*font);weekday = Math.max(6,35*font);
-        day = Math.min(Math.max(5.5f,28*font),cellHeight*.8f);
+        float scale = Math.min(width / 220f, height / 164f);
+        padX = Math.min(20, width * .05f);
+        padTop = Math.min(16, height * .052f);
+        padBottom = Math.min(18, height * .062f);
+        gapX = Math.min(2.5f, width * .0075f);
+        float row = (height - padTop - padBottom) * .71f / weeks;
+        gapY = Math.min(2, row * .08f);
+        cellHeight = row - 2 * gapY;
+        compact = cellHeight < 14;
+        title = Math.max(9, 12 * scale);
+        number = Math.max(11, 16 * scale);
+        unit = Math.max(6.5f, 8 * scale);
+        weekday = Math.max(7, 9 * scale);
+        day = Math.min(Math.max(7.5f, 9.5f * scale), cellHeight * .68f);
     }
 }

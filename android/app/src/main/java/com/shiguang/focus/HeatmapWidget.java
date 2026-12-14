@@ -28,6 +28,8 @@ public final class HeatmapWidget extends AppWidgetProvider {
     private static volatile Context application;
     private static HeatmapModel.Month cachedMonth;
     private static long cachedDataRevision = -1;
+    private static final int INK_LIGHT = 0xff080808, INK_DARK = 0xfffafafa;
+    private static final int MUTED_LIGHT = 0xff686868, MUTED_DARK = 0xffacacac;
     private static final int[] ALPHA = {0, 51, 97, 148, 199, 255};
 
     static void requestUpdate(Context context) {
@@ -99,8 +101,8 @@ public final class HeatmapWidget extends AppWidgetProvider {
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
     static int color(int level, boolean dark) {
-        if (level == 0) return dark ? 0xff2a2f39 : 0xffefedf0;
-        int foreground = dark ? 0xff409aff : 0xff087dff, background = dark ? 0xff20242c : 0xfffffcfd;
+        if (level == 0) return dark ? 0xff343434 : 0xfff1f1f1;
+        int foreground = dark ? INK_DARK : INK_LIGHT, background = dark ? 0xff202020 : 0xffffffff;
         int alpha = ALPHA[level], value = 0xff000000;
         for (int shift : new int[]{0,8,16}) value |= ((((foreground >> shift) & 255) * alpha + ((background >> shift) & 255) * (255-alpha) + 127) / 255) << shift;
         return value;
@@ -124,21 +126,21 @@ public final class HeatmapWidget extends AppWidgetProvider {
         int background = system ? R.drawable.widget_reference_system : dark ? R.drawable.widget_reference_dark : R.drawable.widget_reference_light;
         views.setInt(R.id.widget_root,"setBackgroundResource",background);
         views.setViewPadding(R.id.widget_root,px(context,layout.padX),px(context,layout.padTop),px(context,layout.padX),px(context,layout.padBottom));
-        textColor(views,R.id.widget_title,system,dark,0xff000000,0xfff3f4f8);
-        views.setTextViewText(R.id.widget_title,"本月专注");
+        textColor(views,R.id.widget_title,system,dark,INK_LIGHT,INK_DARK);
+        views.setTextViewText(R.id.widget_title,month.title());
         textSize(views,R.id.widget_title,layout.title);
         views.setTextViewText(R.id.widget_hours,Long.toString(month.total/3600000));
         views.setTextViewText(R.id.widget_minutes,Long.toString(month.total/60000%60));
-        for (int value : new int[]{R.id.widget_hours,R.id.widget_minutes}) {textColor(views,value,system,dark,0xff000000,0xfff3f4f8);textSize(views,value,layout.number);}
-        for (int unit : new int[]{R.id.widget_hours_unit,R.id.widget_minutes_unit}) {textColor(views,unit,system,dark,0xff9b9b9b,0xff9ba2af);textSize(views,unit,layout.unit);}
-        views.setViewPadding(R.id.widget_stats,0,0,px(context,layout.gapX),0);
-        views.setContentDescription(R.id.widget_stats,String.format(Locale.CHINA,"本月专注 %d 小时 %d 分钟",month.total/3600000,month.total/60000%60));
+        for (int value : new int[]{R.id.widget_hours,R.id.widget_minutes}) {textColor(views,value,system,dark,INK_LIGHT,INK_DARK);textSize(views,value,layout.number);}
+        for (int unit : new int[]{R.id.widget_hours_unit,R.id.widget_minutes_unit}) {textColor(views,unit,system,dark,MUTED_LIGHT,MUTED_DARK);textSize(views,unit,layout.unit);}
+        views.setViewPadding(R.id.widget_stats,px(context,layout.gapX),0,px(context,layout.gapX),0);
+        views.setContentDescription(R.id.widget_stats,String.format(Locale.CHINA,"%s %d 小时 %d 分钟",month.title(),month.total/3600000,month.total/60000%60));
         views.setOnClickPendingIntent(R.id.widget_root,openDay(context,month.today));
         views.removeAllViews(R.id.widget_weekdays);
         String[] labels = {"一","二","三","四","五","六","日"};
         for (String label : labels) {
             RemoteViews day = new RemoteViews(context.getPackageName(),system ? R.layout.widget_heatmap_weekday_system : R.layout.widget_heatmap_weekday);
-            day.setTextViewText(R.id.widget_weekday_label,label);textColor(day,R.id.widget_weekday_label,system,dark,0xff9b9b9b,0xff9ba2af);
+            day.setTextViewText(R.id.widget_weekday_label,label);textColor(day,R.id.widget_weekday_label,system,dark,MUTED_LIGHT,MUTED_DARK);
             textSize(day,R.id.widget_weekday_label,layout.weekday);views.addView(R.id.widget_weekdays,day);
         }
         views.removeAllViews(R.id.widget_weeks);
@@ -156,7 +158,9 @@ public final class HeatmapWidget extends AppWidgetProvider {
                 else {
                     cell.setInt(R.id.widget_cell_surface,"setBackgroundResource",system ? HeatmapTiles.systemBackground(level,today,layout.compact) : HeatmapTiles.background(level,dark,today,layout.compact));
                     cell.setTextViewText(R.id.widget_cell_day,Integer.toString(date.getDayOfMonth()));
-                    textColor(cell,R.id.widget_cell_day,system,dark,future ? 0xff9b9b9b : level >= 3 ? 0xffffffff : 0xff191c22,future ? 0xff9ba2af : level >= 3 ? 0xffffffff : 0xfff3f4f8);
+                    textColor(cell,R.id.widget_cell_day,system,dark,
+                        future ? MUTED_LIGHT : level >= 3 ? 0xffffffff : INK_LIGHT,
+                        future ? MUTED_DARK : level >= 3 ? INK_LIGHT : INK_DARK);
                     textSize(cell,R.id.widget_cell_day,layout.day);
                     cell.setContentDescription(R.id.widget_cell,String.format(Locale.CHINA,"%d月%d日，%s",date.getMonthValue(),date.getDayOfMonth(),future ? "尚未到来" : "专注 " + duration/3600000 + " 小时 " + duration/60000%60 + " 分钟"));
                     if (!future) cell.setOnClickPendingIntent(R.id.widget_cell,openDay(context,date));

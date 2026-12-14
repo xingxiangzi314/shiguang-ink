@@ -6,12 +6,29 @@ res=project/'android/app/src/main/res/drawable'
 java=project/'android/app/src/main/java/com/shiguang/focus/HeatmapTiles.java'
 alpha=[0,51,97,148,199,255]
 def color(level,dark):
-    if level==0:return '#2a2f39' if dark else '#efedf0'
-    fg=0x409aff if dark else 0x087dff
-    bg=0x20242c if dark else 0xfffcfd
+    if level==0:return '#343434' if dark else '#f1f1f1'
+    fg=0xfafafa if dark else 0x080808
+    bg=0x202020 if dark else 0xffffff
     a=alpha[level]
     value=sum((((fg>>s&255)*a+(bg>>s&255)*(255-a)+127)//255)<<s for s in [0,8,16])
     return f'#{value:06x}'
+def tile(level, dark, today, compact):
+    ns='xmlns:android="http://schemas.android.com/apk/res/android"'
+    radius=3 if compact else 4
+    ink='#fafafa' if dark else '#080808'
+    card='#202020' if dark else '#ffffff'
+    fill=color(level,dark)
+    if today and level>=3:
+        # The highest band is the outline color. Separate the two with a thin inset.
+        return f'''<layer-list {ns}>
+    <item><shape><solid android:color="{ink}"/><corners android:radius="{radius}dp"/></shape></item>
+    <item android:top="1dp" android:bottom="1dp" android:left="1dp" android:right="1dp">
+        <shape><solid android:color="{fill}"/><corners android:radius="{radius-1}dp"/><stroke android:width="0.8dp" android:color="{card}"/></shape>
+    </item>
+</layer-list>'''
+    stroke=f'<stroke android:width="1.2dp" android:color="{ink}"/>' if today else ''
+    return f'<shape {ns}><solid android:color="{fill}"/><corners android:radius="{radius}dp"/>{stroke}</shape>'
+
 groups=[]
 for compact in [False,True]:
     for dark in [False,True]:
@@ -19,8 +36,7 @@ for compact in [False,True]:
             refs=[]
             for level in range(6):
                 name=f'widget_day_{"compact" if compact else "normal"}_{"dark" if dark else "light"}_{"today" if today else "plain"}_{level}'
-                stroke='<stroke android:width="1.2dp" android:color="#FFFFFF"/>' if today else ''
-                (res/(name+'.xml')).write_text(f'<shape xmlns:android="http://schemas.android.com/apk/res/android"><solid android:color="{color(level,dark)}"/><corners android:radius="{3 if compact else 4}dp"/>{stroke}</shape>\n',encoding='utf-8')
+                (res/(name+'.xml')).write_text(tile(level,dark,today,compact)+'\n',encoding='utf-8',newline='\n')
                 refs.append('R.drawable.'+name)
             groups.append('        {'+', '.join(refs)+'}')
 java.write_text('''package com.shiguang.focus;
@@ -34,7 +50,7 @@ final class HeatmapTiles {
         return BACKGROUNDS[(compact ? 4 : 0) + (dark ? 2 : 0) + (today ? 1 : 0)][level];
     }
 }
-''',encoding='utf-8')
+''',encoding='utf-8',newline='\n')
 system_groups=[]
 system_aliases=[[],[]]
 for compact in [False,True]:
@@ -49,14 +65,17 @@ for compact in [False,True]:
         system_groups.append('        {'+', '.join(names)+'}')
 code=java.read_text(encoding='utf-8')
 code=code.replace('    static int background(', '    private static final int[][] SYSTEM_BACKGROUNDS = {\n'+',\n'.join(system_groups)+'\n    };\n    static int systemBackground(int level, boolean today, boolean compact) {\n        return SYSTEM_BACKGROUNDS[(compact ? 2 : 0) + (today ? 1 : 0)][level];\n    }\n    static int background(')
-java.write_text(code,encoding='utf-8')
+java.write_text(code,encoding='utf-8',newline='\n')
 for dark in [False,True]:
     values=project/'android/app/src/main/res'/('values-night' if dark else 'values')
     values.mkdir(exist_ok=True)
-    colors={'widget_system_title':'#f3f4f8' if dark else '#000000','widget_system_ink':'#f3f4f8' if dark else '#191c22','widget_system_muted':'#9ba2af' if dark else '#9b9b9b'}
+    ink='#fafafa' if dark else '#080808'
+    colors={'widget_system_title':ink,'widget_system_ink':ink,
+            'widget_system_inverse':'#080808' if dark else '#ffffff',
+            'widget_system_muted':'#acacac' if dark else '#686868'}
     items=[f'    <color name="{name}">{value}</color>' for name,value in colors.items()]
     items.append(f'    <item type="drawable" name="widget_reference_system">@drawable/widget_reference_{"dark" if dark else "light"}</item>')
-    (values/'widget_system_theme.xml').write_text('<resources>\n'+'\n'.join(items+system_aliases[int(dark)])+'\n</resources>\n',encoding='utf-8')
+    (values/'widget_system_theme.xml').write_text('<resources>\n'+'\n'.join(items+system_aliases[int(dark)])+'\n</resources>\n',encoding='utf-8',newline='\n')
 print('Generated 48 size-independent rounded backgrounds and native lookup.')
 # Different root layout IDs prevent launcher reapply across light/dark themes.
 # Keep the canonical geometry in one file so both themes retain identical spacing.
@@ -65,9 +84,9 @@ reference=(layouts/'widget_heatmap_reference.xml').read_text(encoding='utf-8')
 cell=(layouts/'widget_heatmap_cell_reference.xml').read_text(encoding='utf-8')
 for dark in [False,True]:
     theme='dark' if dark else 'light'
-    (layouts/f'widget_heatmap_reference_{theme}.xml').write_text(reference.replace('@drawable/widget_reference_light',f'@drawable/widget_reference_{theme}'),encoding='utf-8')
+    (layouts/f'widget_heatmap_reference_{theme}.xml').write_text(reference.replace('@drawable/widget_reference_light',f'@drawable/widget_reference_{theme}'),encoding='utf-8',newline='\n')
     themed_cell=cell.replace('android:id="@+id/widget_cell_surface"',f'android:id="@+id/widget_cell_surface" android:background="@drawable/widget_day_normal_{theme}_plain_0"')
-    (layouts/f'widget_heatmap_cell_reference_{theme}.xml').write_text(themed_cell,encoding='utf-8')
+    (layouts/f'widget_heatmap_cell_reference_{theme}.xml').write_text(themed_cell,encoding='utf-8',newline='\n')
 # These colors and drawable aliases are resolved by the launcher, not frozen by
 # the app process. The same cached RemoteViews can follow a system night change.
 import xml.etree.ElementTree as ET
@@ -83,18 +102,15 @@ for tone in ['normal','future','high']:
     system_cell=ET.fromstring(cell)
     for item in system_cell.iter():
         if item.get(attr+'id')=='@+id/widget_cell_surface':item.set(attr+'background','@drawable/widget_day_normal_system_plain_0')
-        if item.tag=='TextView':item.set(attr+'textColor','#ffffff' if tone=='high' else '@color/widget_system_muted' if tone=='future' else '@color/widget_system_ink')
+        if item.tag=='TextView':item.set(attr+'textColor','@color/widget_system_inverse' if tone=='high' else '@color/widget_system_muted' if tone=='future' else '@color/widget_system_ink')
     ET.ElementTree(system_cell).write(layouts/f'widget_heatmap_cell_system{"" if tone=="normal" else "_"+tone}.xml',encoding='utf-8',xml_declaration=True)
 weekday=ET.parse(layouts/'widget_heatmap_weekday.xml')
 weekday.getroot().set(attr+'textColor','@color/widget_system_muted')
 weekday.write(layouts/'widget_heatmap_weekday_system.xml',encoding='utf-8',xml_declaration=True)
 for dark in [False,True]:
     name='widget_reference_'+('dark' if dark else 'light')
-    colors=['#242833','#20242c','#1a1e26'] if dark else ['#ffffff','#fffbfb','#fff5f6']
-    (res/(name+'.xml')).write_text(f'''<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="220dp" android:height="164dp" android:viewportWidth="906" android:viewportHeight="674">
-    <path android:pathData="M76,0 H830 C871.974,0 906,34.026 906,76 V598 C906,639.974 871.974,674 830,674 H76 C34.026,674 0,639.974 0,598 V76 C0,34.026 34.026,0 76,0 Z">
-        <aapt:attr name="android:fillColor"><gradient android:startX="0" android:startY="0" android:endX="906" android:endY="330" android:type="linear">
-            <item android:offset="0" android:color="{colors[0]}"/><item android:offset="0.47" android:color="{colors[1]}"/><item android:offset="1" android:color="{colors[2]}"/>
-        </gradient></aapt:attr>
-    </path>
-</vector>\n''',encoding='utf-8')
+    card='#202020' if dark else '#ffffff'
+    (res/(name+'.xml')).write_text(f'''<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="{card}"/>
+    <corners android:radius="20dp"/>
+</shape>\n''',encoding='utf-8',newline='\n')

@@ -85,28 +85,13 @@ class _FocusRecordEditorState extends State<FocusRecordEditor> {
       timeChanged ? beijingEpoch(end) - beijingEpoch(start) : record.durationMs;
   bool get paused =>
       !adding && record.endAt - record.startAt > record.durationMs + 2;
-  FocusTask get originalTask {
-    var icon = 'book';
-    for (final task in widget.controller.state.tasks) {
-      if (task.id == record.taskId) icon = task.icon;
-    }
-    return FocusTask(
-      id: record.taskId,
-      title: record.title,
-      color: record.color,
-      icon: icon,
-      mode: record.mode,
-      minutes: 25,
-    );
-  }
-
-  FocusTask get selectedTask {
+  String get selectedTitle {
     if (taskId != record.taskId) {
       for (final task in widget.controller.state.tasks) {
-        if (task.id == taskId) return task;
+        if (task.id == taskId) return task.title;
       }
     }
-    return originalTask;
+    return record.title;
   }
 
   Future<void> pickTime(bool beginning) async {
@@ -165,11 +150,16 @@ class _FocusRecordEditorState extends State<FocusRecordEditor> {
   }
 
   Future<void> pickTask() async {
-    final tasks = [...widget.controller.state.tasks];
-    if (!adding && !tasks.any((task) => task.id == record.taskId))
-      tasks.insert(0, originalTask);
+    final tasks = [
+      for (final task in widget.controller.state.tasks)
+        (id: task.id, title: task.title, done: task.done),
+    ];
+    if (!adding && !tasks.any((task) => task.id == record.taskId)) {
+      tasks.insert(0, (id: record.taskId, title: record.title, done: false));
+    }
     final choice = await showModalBottomSheet<String>(
       context: context,
+      sheetAnimationStyle: focusModalStyle(context),
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) {
@@ -212,11 +202,6 @@ class _FocusRecordEditorState extends State<FocusRecordEditor> {
                           key: ValueKey('record-task-option-${task.id}'),
                           contentPadding: const EdgeInsets.symmetric(
                             vertical: 4,
-                          ),
-                          leading: TaskBadge(
-                            color: task.color,
-                            icon: task.icon,
-                            size: 38,
                           ),
                           title: Text(
                             task.title,
@@ -303,7 +288,7 @@ class _FocusRecordEditorState extends State<FocusRecordEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final p = AppColors.of(context), task = selectedTask;
+    final p = AppColors.of(context);
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * .86,
@@ -376,11 +361,9 @@ class _FocusRecordEditorState extends State<FocusRecordEditor> {
                   padding: const EdgeInsets.all(14),
                   child: Row(
                     children: [
-                      TaskBadge(color: task.color, icon: task.icon, size: 36),
-                      const SizedBox(width: 11),
                       Expanded(
                         child: Text(
-                          task.title,
+                          selectedTitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -470,14 +453,7 @@ class _FocusRecordEditorState extends State<FocusRecordEditor> {
             FilledButton(
               key: const ValueKey('save-focus-record'),
               onPressed: saving ? null : save,
-              child: Text(
-                saving ? '正在保存…' : (adding ? '保存记录' : '保存修改'),
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
-              ),
+              child: Text(saving ? '正在保存…' : (adding ? '保存记录' : '保存修改')),
             ),
           ],
         ),

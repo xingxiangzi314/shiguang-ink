@@ -31,8 +31,13 @@ void main() {
   testWidgets('设置使用原生开关，点击滑块或整行只保存一次', (tester) async {
     final gateway = TestGateway();
     final c = await launch(tester, gateway);
-    await tester.tap(find.text('设置').last);
+    await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
+    expect(find.text('屏幕常亮'), findsNothing);
+    await tester.tap(find.text('计时与反馈'));
+    await tester.pumpAndSettle();
+    expect(find.text('完成提醒'), findsOneWidget);
+    expect(find.text('OLED 纯黑模式'), findsOneWidget);
     final name = find.text('屏幕常亮');
     final row = find.ancestor(of: name, matching: find.byType(InkWell)).first;
     final control = find.descendant(of: row, matching: find.byType(Switch));
@@ -40,7 +45,7 @@ void main() {
     expect(style.trackColor!.resolve({}), const Color(0xffe4e4e7));
     expect(
       style.trackColor!.resolve({WidgetState.selected}),
-      const Color(0xff347cfa),
+      const AppColors(false).done,
     );
     expect(style.thumbColor!.resolve({}), Colors.white);
     expect(tester.widget<Switch>(control).value, isFalse);
@@ -59,10 +64,7 @@ void main() {
     expect(dark.trackColor!.resolve({}), colors.well);
     expect(dark.thumbColor!.resolve({}), colors.muted);
     expect(dark.trackOutlineColor!.resolve({}), isNot(Colors.transparent));
-    expect(
-      dark.trackColor!.resolve({WidgetState.selected}),
-      const Color(0xff347cfa),
-    );
+    expect(dark.trackColor!.resolve({WidgetState.selected}), colors.done);
     expect(dark.thumbColor!.resolve({WidgetState.selected}), Colors.white);
   });
 
@@ -91,6 +93,8 @@ void main() {
     final gateway = TestGateway();
     final c = await launch(tester, gateway);
     await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('计时与反馈'));
     await tester.pumpAndSettle();
     expect(find.text('触感强度'), findsNothing);
     final label = find.text('触感反馈');

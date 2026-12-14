@@ -124,12 +124,18 @@ class _DialStyleWheelState extends State<_DialStyleWheel> {
 class FocusDial extends StatelessWidget {
   final FocusState state;
   final bool full;
-  const FocusDial({super.key, required this.state, this.full = false});
+  final double cover;
+  const FocusDial({
+    super.key,
+    required this.state,
+    this.full = false,
+    this.cover = 1,
+  });
 
   @override
   Widget build(BuildContext context) {
     final style = state.settings.dial;
-    final oled = full && state.settings.oled;
+    final oled = full && state.settings.oled && cover >= .5;
     final palette = AppColors.of(context);
     final ink = oled ? const Color(0xffeeeeee) : palette.ink;
     final paper = oled ? Colors.black : palette.card;

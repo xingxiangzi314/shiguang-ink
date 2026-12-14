@@ -3,8 +3,31 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shiguang_focus/tasks.dart';
 import 'app_test.dart' show launch;
 import 'test_gateway.dart';
+import 'ctdp_gateway.dart';
+import 'package:shiguang_focus/ctdp_ui.dart';
 
 void main() {
+  testWidgets('开启协议后优先显示 CTDP 卡片', (tester) async {
+    await launch(tester, CtdpTestGateway('idle'));
+    expect(
+      tester.getBottomLeft(find.byType(CtdpCard)).dy,
+      lessThan(tester.getTopLeft(find.byKey(const ValueKey('today-focus'))).dy),
+    );
+  });
+  testWidgets('按住底栏时钟时图标放大，松手后还原', (tester) async {
+    final c = await launch(tester, TestGateway());
+    final icon = find.byKey(const ValueKey('dock-icon-专注'));
+    final gesture = await tester.startGesture(tester.getCenter(icon));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(tester.getRect(icon).width, greaterThan(40));
+    expect(c.state.active, isNull);
+    await tester.pump(const Duration(milliseconds: 100));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(c.state.active?.running, isTrue);
+    expect(tester.getRect(icon).width, 32);
+  });
   testWidgets('待办独立显示今日目标进度，计时中也不重复显示时钟', (tester) async {
     await launch(tester, TestGateway());
     expect(find.text('今日专注'), findsOneWidget);

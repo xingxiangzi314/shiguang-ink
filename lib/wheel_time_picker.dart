@@ -7,7 +7,7 @@ Future<TimeOfDay?> showFocusTimePicker(
   BuildContext context, {
   required TimeOfDay initialTime,
   required String title,
-}) => showDialog<TimeOfDay>(
+}) => showFocusDialog<TimeOfDay>(
   context: context,
   builder: (_) => WheelTimePickerDialog(initialTime: initialTime, title: title),
 );

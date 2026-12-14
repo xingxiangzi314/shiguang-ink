@@ -1175,6 +1175,7 @@ class _ProtocolPageState extends State<ProtocolPage> {
 
   Future<void> _showPrinciples() => showModalBottomSheet<void>(
     context: context,
+    sheetAnimationStyle: focusModalStyle(context),
     isScrollControlled: true,
     useSafeArea: true,
     builder: (ctx) => SafeArea(

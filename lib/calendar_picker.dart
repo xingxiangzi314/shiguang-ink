@@ -11,6 +11,7 @@ Future<DateTime?> showFocusCalendar(
   String label = '选择统计日期',
 }) => showModalBottomSheet<DateTime>(
   context: context,
+  sheetAnimationStyle: focusModalStyle(context),
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: false,

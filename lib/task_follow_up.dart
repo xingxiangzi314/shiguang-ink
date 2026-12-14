@@ -125,6 +125,25 @@ class TaskFollowUps {
     return _linked.contains(id) ? id : null;
   }
 
+  FocusSession? latestAvailable(FocusState state) {
+    if (!state.ctdp.enabled ||
+        state.active != null ||
+        state.ctdp.pending != null)
+      return null;
+    final reserved = state.ctdp.reservation?['taskId'];
+    final eligible = {
+      for (final task in state.tasks)
+        if (!task.done && (reserved == null || reserved == task.id)) task.id,
+    };
+    for (final record in sessions.reversed) {
+      if (eligible.contains(record.taskId) &&
+          record.protocol?['outcome'] != 'pending' &&
+          canContinue(record))
+        return record;
+    }
+    return null;
+  }
+
   bool canContinue(FocusSession record) {
     final id = record.taskThreadId ?? record.id;
     return record.protocol != null &&

@@ -311,6 +311,12 @@ class _PlanEditorState extends State<_PlanEditor> {
   late final tasks = (widget.plan?['taskIds'] as List? ?? [])
       .cast<String>()
       .toSet();
+  bool expanded = false;
+  late String period = switch (widget.plan?['kind']) {
+    'day' => 'day',
+    'month' => 'month',
+    _ => 'week',
+  };
   late String kind = widget.plan?['kind'] ?? 'week';
   late DateTime date =
       beijingParseDate(widget.plan?['date'] ?? '') ??
@@ -385,27 +391,96 @@ class _PlanEditorState extends State<_PlanEditor> {
     }
   }
 
+  Widget _taskList(BuildContext context) {
+    final items = widget.controller.state.tasks;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .24,
+      ),
+      child: ListView.builder(
+        shrinkWrap: true,
+        primary: false,
+        padding: EdgeInsets.zero,
+        itemCount: items.length,
+        itemBuilder: (context, index) {
+          final task = items[index];
+          return CheckboxListTile(
+            dense: true,
+            checkboxShape: const CircleBorder(),
+            title: Text(
+              task.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            value: tasks.contains(task.id),
+            onChanged: (v) => setState(() {
+              AppHaptics.selection();
+              error = null;
+              if (v == true) {
+                tasks.add(task.id);
+              } else {
+                tasks.remove(task.id);
+              }
+            }),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
     final p = AppColors.of(context);
-    final section = kind == 'exam'
-        ? 'exam'
-        : kind == 'project'
-        ? 'project'
-        : 'goal';
+    final timed = kind != 'exam' && kind != 'project';
+    final selected = c.state.tasks
+        .where((task) => tasks.contains(task.id))
+        .toList();
+    final linked = selected.isEmpty
+        ? '选择待办'
+        : selected.length == 1
+        ? selected.first.title
+        : '已选 ${selected.length} 项';
+    final line = Divider(color: p.line, height: 1, indent: 16, endIndent: 16);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final duration = reduced
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+
+    Widget field(String label, Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 56),
+        child: Row(
+          children: [
+            Text(
+              label,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: child),
+          ],
+        ),
+      ),
+    );
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 22),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             SectionTitle(
               widget.plan == null ? '新建计划' : '编辑计划',
+              spacing: 12,
               trailing: widget.plan == null
-                  ? null
+                  ? IconButton(
+                      tooltip: '关闭新建计划',
+                      onPressed: busy ? null : () => Navigator.pop(context),
+                      icon: Icon(Icons.close_rounded, size: 21, color: p.muted),
+                    )
                   : IconButton(
                       tooltip: '删除计划',
                       color: p.dangerInk,
@@ -415,94 +490,204 @@ class _PlanEditorState extends State<_PlanEditor> {
             ),
             ChoiceBar<String>(
               values: const ['goal', 'project', 'exam'],
-              selected: section,
+              selected: timed ? 'goal' : kind,
               label: (v) => const {
                 'goal': '时长目标',
                 'project': '长期项目',
                 'exam': '考试倒计时',
               }[v]!,
-              onChanged: (v) => setState(() {
-                kind = v == 'goal' ? 'week' : v;
-                error = null;
-              }),
+              onChanged: (v) {
+                FocusScope.of(context).unfocus();
+                setState(() {
+                  kind = v == 'goal' ? period : v;
+                  error = null;
+                });
+              },
             ),
-            const SizedBox(height: 18),
             TextField(
               controller: title,
               maxLength: 60,
-              decoration: const InputDecoration(
+              textInputAction: TextInputAction.done,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+              decoration: InputDecoration(
                 hintText: '计划名称',
+                hintStyle: TextStyle(
+                  color: p.muted,
+                  fontWeight: FontWeight.w400,
+                ),
                 counterText: '',
+                filled: false,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 22,
+                ),
               ),
             ),
-            const SizedBox(height: 14),
-            if (section == 'goal') ...[
-              ChoiceBar<String>(
-                values: const ['day', 'week', 'month'],
-                selected: kind,
-                label: (v) =>
-                    const {'day': '每日', 'week': '每周', 'month': '每月'}[v]!,
-                onChanged: (v) => setState(() => kind = v),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: hours,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+            Material(
+              color: p.well,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  if (timed) ...[
+                    field(
+                      '重复周期',
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 174),
+                          child: ChoiceBar<String>(
+                            values: const ['day', 'week', 'month'],
+                            selected: kind,
+                            verticalPadding: 8,
+                            label: (v) => const {
+                              'day': '每日',
+                              'week': '每周',
+                              'month': '每月',
+                            }[v]!,
+                            onChanged: (v) => setState(() {
+                              period = kind = v;
+                              error = null;
+                            }),
+                          ),
+                        ),
+                      ),
+                    ),
+                    line,
+                    field(
+                      '目标时长',
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: hours,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              inputFormatters: [
+                                FilteringTextInputFormatter.allow(
+                                  RegExp(r'[0-9.]'),
+                                ),
+                              ],
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              decoration: const InputDecoration(
+                                hintText: '0',
+                                filled: false,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '小时',
+                            style: TextStyle(color: p.muted, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                    line,
+                  ],
+                  if (kind == 'exam')
+                    InkWell(
+                      onTap: () async {
+                        FocusScope.of(context).unfocus();
+                        final today = dayStart(beijingNow());
+                        final picked = await showFocusCalendar(
+                          context,
+                          initialDate: date,
+                          firstDate: date.isBefore(today) ? date : today,
+                          lastDate: beijingCalendar(today.year + 30),
+                          label: '考试日期',
+                        );
+                        if (mounted && picked != null)
+                          setState(() => date = picked);
+                      },
+                      child: field(
+                        '考试日期',
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                dateText(date, year: true),
+                                textAlign: TextAlign.right,
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right_rounded, size: 20),
+                          ],
+                        ),
+                      ),
+                    )
+                  else ...[
+                    InkWell(
+                      onTap: () {
+                        FocusScope.of(context).unfocus();
+                        AppHaptics.selection();
+                        setState(() => expanded = !expanded);
+                      },
+                      child: field(
+                        '关联待办',
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                linked,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: selected.isEmpty ? p.muted : p.ink,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            AnimatedRotation(
+                              turns: expanded ? .5 : 0,
+                              duration: duration,
+                              child: Icon(
+                                Icons.expand_more_rounded,
+                                size: 20,
+                                color: p.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    AnimatedSize(
+                      duration: duration,
+                      curve: Curves.easeOutCubic,
+                      alignment: Alignment.topCenter,
+                      child: !expanded
+                          ? const SizedBox(width: double.infinity)
+                          : Column(
+                              children: [
+                                line,
+                                if (c.state.tasks.isEmpty)
+                                  const Padding(
+                                    padding: EdgeInsets.all(16),
+                                    child: Text('请先在待办页添加任务'),
+                                  )
+                                else
+                                  _taskList(context),
+                              ],
+                            ),
+                    ),
+                  ],
                 ],
-                decoration: const InputDecoration(
-                  prefixText: '目标时长    ',
-                  suffixText: '小时',
-                ),
               ),
-            ],
-            if (section == 'exam')
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('考试日期'),
-                trailing: Text(dateText(date, year: true)),
-                onTap: () async {
-                  final today = dayStart(beijingNow());
-                  final picked = await showFocusCalendar(
-                    context,
-                    initialDate: date,
-                    firstDate: date.isBefore(today) ? date : today,
-                    lastDate: beijingCalendar(today.year + 30),
-                    label: '考试日期',
-                  );
-                  if (mounted && picked != null) setState(() => date = picked);
-                },
-              )
-            else ...[
-              const SizedBox(height: 18),
-              Text('关联待办', style: TextStyle(color: p.muted)),
-              if (c.state.tasks.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('请先在待办页添加任务'),
-                ),
-              for (final task in c.state.tasks)
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(task.title),
-                  value: tasks.contains(task.id),
-                  onChanged: (v) => setState(() {
-                    AppHaptics.selection();
-                    if (v == true) {
-                      tasks.add(task.id);
-                    } else {
-                      tasks.remove(task.id);
-                    }
-                  }),
-                ),
-            ],
+            ),
             if (error != null)
-              Text(error!, style: TextStyle(color: p.coralInk)),
-            const SizedBox(height: 16),
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(error!, style: TextStyle(color: p.dangerInk)),
+              ),
+            const SizedBox(height: 22),
             FilledButton(
               onPressed: busy ? null : () => submit(),
               child: Text(widget.plan == null ? '创建计划' : '保存修改'),

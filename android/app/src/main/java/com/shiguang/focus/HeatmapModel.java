@@ -43,7 +43,7 @@ final class HeatmapModel {
         LocalDate date(int week, int weekday) {return gridStart.plusDays(week * 7L + weekday);}
         boolean contains(LocalDate date) {return date.getYear() == first.getYear() && date.getMonth() == first.getMonth();}
         long duration(LocalDate date) {return contains(date) ? days[date.getDayOfMonth() - 1] : 0;}
-        String title() {return first.getMonthValue() + "月热力";}
+        String title() {return first.getMonthValue() + "月专注";}
     }
     static Month month(JSONArray records, LocalDate today) {
         Month month = new Month(today);

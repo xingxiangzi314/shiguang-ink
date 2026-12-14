@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'haptics.dart';
 import 'motion.dart';
 
+import 'modal_input.dart';
 export 'modal_input.dart';
 
 class RoundedPlayIcon extends StatelessWidget {
@@ -978,7 +979,7 @@ Future<bool> confirmAction(
   bool danger = false,
   bool scrollable = false,
 }) async =>
-    await showDialog<bool>(
+    await showFocusDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         scrollable: scrollable,

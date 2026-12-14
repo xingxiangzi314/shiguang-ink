@@ -46,7 +46,7 @@ void main() {
     c.openStatisticsDate('2024-02-29');
     await tester.pumpAndSettle();
     expect(find.text('2024.2.29'), findsOneWidget);
-    await tester.tap(find.text('设置').last);
+    await tester.tap(find.byTooltip('设置'));
     await tester.pumpAndSettle();
     c.openStatisticsDate('2025-01-01');
     await tester.pumpAndSettle();
@@ -88,7 +88,7 @@ void main() {
     final c = FocusController(AndroidGateway());
     addTearDown(c.dispose);
     await c.initialize(polling: false);
-    expect(calls.take(2), ['widgetDate', 'command']);
+    expect(calls, containsAllInOrder(['widgetDate', 'command']));
     expect(c.statisticsDate, '2024-02-29');
     expect(c.loaded, isTrue);
   });

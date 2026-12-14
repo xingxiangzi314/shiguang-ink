@@ -1,9 +1,48 @@
 import 'package:flutter/material.dart';
 
-Future<T?> showInputDialog<T>({
+// Keep the sheet attached to the bottom even during the soft rebound.
+class _SheetCurve extends Curve {
+  const _SheetCurve();
+  @override
+  double transformInternal(double t) {
+    if (t < .68) return Curves.easeOutCubic.transform(t / .68);
+    if (t < .81) return 1 - .009 * Curves.easeInOut.transform((t - .68) / .13);
+    return .991 + .009 * Curves.easeInOut.transform((t - .81) / .19);
+  }
+}
+
+AnimationStyle focusModalStyle(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? AnimationStyle.noAnimation
+    : const AnimationStyle(
+        duration: Duration(milliseconds: 320),
+        reverseDuration: Duration(milliseconds: 180),
+        curve: _SheetCurve(),
+        reverseCurve: Curves.easeOutCubic,
+      );
+
+Future<T?> showFocusDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
 }) => showDialog<T>(
+  context: context,
+  animationStyle: focusModalStyle(context),
+  builder: (ctx) {
+    if (MediaQuery.disableAnimationsOf(ctx)) return builder(ctx);
+    final animation = ModalRoute.of(ctx)!.animation!;
+    return ScaleTransition(
+      scale: animation
+          .drive(CurveTween(curve: Curves.easeOutBack))
+          .drive(Tween(begin: .92, end: 1.0)),
+      child: builder(ctx),
+    );
+  },
+);
+
+Future<T?> showInputDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+}) => showFocusDialog<T>(
   context: context,
   builder: (_) => _KeyboardInset(child: Builder(builder: builder)),
 );
@@ -15,6 +54,7 @@ Future<T?> showInputSheet<T>({
   bool enableDrag = true,
 }) => showModalBottomSheet<T>(
   context: context,
+  sheetAnimationStyle: focusModalStyle(context),
   isScrollControlled: true,
   useSafeArea: true,
   isDismissible: isDismissible,

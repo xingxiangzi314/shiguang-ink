@@ -72,48 +72,16 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               _row(
                 context,
-                Icons.notifications_none_rounded,
-                '完成提醒',
-                '倒计时结束时响铃与振动',
-                toggled: settings.sound,
-                onTap: () => controller.command('setting', {
-                  'key': 'sound',
-                  'value': !settings.sound,
-                }),
-              ),
-              _row(
-                context,
-                Icons.brightness_2_outlined,
-                'OLED 纯黑模式',
-                '沉浸计时时使用纯黑背景',
-                toggled: settings.oled,
-                onTap: () => controller.command('setting', {
-                  'key': 'oled',
-                  'value': !settings.oled,
-                }),
-              ),
-              _row(
-                context,
-                Icons.wb_sunny_outlined,
-                '屏幕常亮',
-                '仅在前台专注计时期间保持亮屏',
-                toggled: settings.keepAwake,
-                onTap: () => controller.command('setting', {
-                  'key': 'keepAwake',
-                  'value': !settings.keepAwake,
-                }),
-              ),
-              _row(
-                context,
-                Icons.vibration_rounded,
-                '触感反馈',
-                '轻短的按键触感，应用内独立控制',
+                Icons.tune_rounded,
+                '计时与反馈',
+                '屏幕显示、完成提醒与触感反馈',
                 border: false,
-                toggled: settings.hapticsEnabled,
-                onTap: () => controller.command('setting', {
-                  'key': 'hapticsEnabled',
-                  'value': !settings.hapticsEnabled,
-                }),
+                onTap: () => Navigator.push(
+                  context,
+                  CupertinoPageRoute<void>(
+                    builder: (_) => _TimerPreferences(controller: controller),
+                  ),
+                ),
               ),
             ],
           ),
@@ -263,11 +231,11 @@ class _SettingsPageState extends State<SettingsPage> {
           from: context,
           to: navigator.context,
         ),
-        sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
-            ? AnimationStyle.noAnimation
-            : const AnimationStyle(
-                reverseDuration: Duration(milliseconds: 120),
-              ),
+        sheetAnimationStyle: focusModalStyle(context).copyWith(
+          reverseDuration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 120),
+        ),
         builder: (ctx) => SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 22),
@@ -309,7 +277,120 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-const _appVersion = '2.3-a24';
+const _appVersion = '2.4';
+
+AppBar _settingsBar(BuildContext context, String title) {
+  final colors = AppColors.of(context);
+  return AppBar(
+    backgroundColor: colors.background,
+    surfaceTintColor: Colors.transparent,
+    scrolledUnderElevation: 0,
+    centerTitle: true,
+    leadingWidth: 72,
+    leading: Center(
+      child: HeaderAction(
+        icon: Icons.chevron_left_rounded,
+        label: '返回',
+        onTap: () => Navigator.pop(context),
+      ),
+    ),
+    title: Text(
+      title,
+      style: TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.w700,
+        color: colors.ink,
+      ),
+    ),
+  );
+}
+
+class _TimerPreferences extends StatelessWidget {
+  const _TimerPreferences({required this.controller});
+  final FocusController controller;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: _settingsBar(context, '计时与反馈'),
+    body: SafeArea(
+      top: false,
+      child: ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final s = controller.state.settings;
+          Widget toggle(
+            String key,
+            bool value,
+            IconData icon,
+            String name,
+            String detail, {
+            bool last = false,
+          }) => settingsRow(
+            context,
+            icon,
+            name,
+            detail,
+            border: !last,
+            toggled: value,
+            onTap: controller.busy
+                ? null
+                : () => controller.command('setting', {
+                    'key': key,
+                    'value': !value,
+                  }),
+          );
+          Widget group(List<Widget> rows) => Surface(
+            radius: 20,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Column(children: rows),
+          );
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            children: [
+              settingsGroupLabel(context, '屏幕显示'),
+              group([
+                toggle(
+                  'oled',
+                  s.oled,
+                  Icons.brightness_2_outlined,
+                  'OLED 纯黑模式',
+                  '沉浸计时时使用纯黑背景',
+                ),
+                toggle(
+                  'keepAwake',
+                  s.keepAwake,
+                  Icons.wb_sunny_outlined,
+                  '屏幕常亮',
+                  '仅在前台专注计时期间保持亮屏',
+                  last: true,
+                ),
+              ]),
+              const SizedBox(height: 20),
+              settingsGroupLabel(context, '提醒与触感'),
+              group([
+                toggle(
+                  'sound',
+                  s.sound,
+                  Icons.notifications_none_rounded,
+                  '完成提醒',
+                  '倒计时结束时响铃与振动',
+                ),
+                toggle(
+                  'hapticsEnabled',
+                  s.hapticsEnabled,
+                  Icons.vibration_rounded,
+                  '触感反馈',
+                  '点按和选择时轻振',
+                  last: true,
+                ),
+              ]),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
 
 class _AboutPage extends StatelessWidget {
   const _AboutPage({required this.controller});
@@ -320,28 +401,7 @@ class _AboutPage extends StatelessWidget {
     final colors = AppColors.of(context);
     final gap = (MediaQuery.sizeOf(context).height * .07).clamp(24.0, 64.0);
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: colors.background,
-        surfaceTintColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        centerTitle: true,
-        leadingWidth: 72,
-        leading: Center(
-          child: HeaderAction(
-            icon: Icons.chevron_left_rounded,
-            label: '返回',
-            onTap: () => Navigator.pop(context),
-          ),
-        ),
-        title: Text(
-          '关于软件',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: colors.ink,
-          ),
-        ),
-      ),
+      appBar: _settingsBar(context, '关于软件'),
       body: SafeArea(
         top: false,
         child: SingleChildScrollView(
@@ -577,6 +637,7 @@ Future<void> _info(
   FocusController? testController,
 }) => showModalBottomSheet<void>(
   context: context,
+  sheetAnimationStyle: focusModalStyle(context),
   isScrollControlled: true,
   useSafeArea: true,
   builder: (ctx) => SafeArea(

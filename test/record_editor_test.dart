@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiguang_focus/controller.dart';
@@ -15,6 +16,7 @@ Future<FocusController> launchEditor(
   TestGateway gateway, {
   Size size = const Size(412, 915),
   bool adding = false,
+  Brightness brightness = Brightness.light,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -43,7 +45,7 @@ Future<FocusController> launchEditor(
   addTearDown(controller.dispose);
   await tester.pumpWidget(
     MaterialApp(
-      theme: focusTheme(Brightness.light),
+      theme: focusTheme(brightness),
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -103,6 +105,25 @@ Future<void> chooseEnd(WidgetTester tester, String hour, String minute) async {
 }
 
 void main() {
+  for (final brightness in Brightness.values) {
+    testWidgets('记录分类无任务图标，保存按钮随主题反色 $brightness', (tester) async {
+      await launchEditor(tester, TestGateway(), brightness: brightness);
+      expect(find.byType(TaskBadge), findsNothing);
+      final label = find.text('保存修改');
+      final text = tester.renderObject<RenderParagraph>(label).text;
+      expect(
+        text.style!.color,
+        Theme.of(tester.element(label)).colorScheme.onPrimary,
+      );
+      await tester.tap(find.byKey(const ValueKey('record-task-selector')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TaskBadge), findsNothing);
+      expect(
+        find.byKey(const ValueKey('record-task-option-read')),
+        findsOneWidget,
+      );
+    });
+  }
   testWidgets(
     'Adding a missed session updates totals and retains existing history on a small screen',
     (tester) async {

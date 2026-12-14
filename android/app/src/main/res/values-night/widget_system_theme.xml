@@ -1,7 +1,8 @@
 <resources>
-    <color name="widget_system_title">#f3f4f8</color>
-    <color name="widget_system_ink">#f3f4f8</color>
-    <color name="widget_system_muted">#9ba2af</color>
+    <color name="widget_system_title">#fafafa</color>
+    <color name="widget_system_ink">#fafafa</color>
+    <color name="widget_system_inverse">#080808</color>
+    <color name="widget_system_muted">#acacac</color>
     <item type="drawable" name="widget_reference_system">@drawable/widget_reference_dark</item>
     <item type="drawable" name="widget_day_normal_system_plain_0">@drawable/widget_day_normal_dark_plain_0</item>
     <item type="drawable" name="widget_day_normal_system_plain_1">@drawable/widget_day_normal_dark_plain_1</item>

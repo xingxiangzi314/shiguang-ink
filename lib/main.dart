@@ -186,10 +186,29 @@ class _Home extends StatefulWidget {
   State<_Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
+class _HomeState extends State<_Home> with TickerProviderStateMixin {
   late int page = widget.initialPage;
   Timer? _hideTimer;
   bool immersive = false;
+  final _dialKey = GlobalKey();
+  Offset? _dialOrigin;
+  late final _desk = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 340),
+  );
+
+  void _setImmersion(bool show) {
+    immersive = show;
+    if (reduced) {
+      _desk.value = show ? 1 : 0;
+    } else if (show) {
+      _desk.forward();
+    } else {
+      _desk.reverse();
+    }
+    unawaited(_systemBars(show));
+  }
+
   bool accessible = false;
   bool get _canEnter =>
       page == 2 &&
@@ -222,8 +241,11 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
     if (!mounted || !_canEnter || immersive) return;
     _hideTimer?.cancel();
     _hideTimer = null;
-    setState(() => immersive = true);
-    unawaited(_systemBars(true));
+    final dial = _dialKey.currentContext?.findRenderObject();
+    _dialOrigin = dial is RenderBox && dial.hasSize
+        ? dial.localToGlobal(dial.size.center(Offset.zero))
+        : null;
+    setState(() => _setImmersion(true));
   }
 
   void _scheduleHide() {
@@ -243,8 +265,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
 
   void _reveal() {
     if (immersive) {
-      setState(() => immersive = false);
-      unawaited(_systemBars(false));
+      setState(() => _setImmersion(false));
     }
     _scheduleHide();
   }
@@ -253,8 +274,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
     if (!_canEnter) {
       _hideTimer?.cancel();
       _hideTimer = null;
-      if (immersive) unawaited(_systemBars(false));
-      immersive = false;
+      if (immersive) _setImmersion(false);
     } else if (_hideTimer == null && !immersive) {
       _scheduleHide();
     }
@@ -342,6 +362,7 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
     for (final scroll in scrolls) {
       scroll.dispose();
     }
+    _desk.dispose();
     animation.dispose();
     super.dispose();
   }
@@ -378,11 +399,22 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
       ),
       _RetainedPage(
         active: page == 1,
-        builder: () => TodoPage(controller: c),
+        builder: () => TodoPage(
+          controller: c,
+          onContinued: () {
+            if (mounted && page == 1 && c.state.active != null)
+              setState(() => _showPage(2));
+          },
+        ),
       ),
       _RetainedPage(
         active: page == 2,
-        builder: () => FocusScreen(controller: c, onToggleControls: _enterDesk),
+        builder: () => FocusScreen(
+          controller: c,
+          dialKey: _dialKey,
+          deskTransition: _desk,
+          onToggleControls: _enterDesk,
+        ),
       ),
       _RetainedPage(
         active: page == 3,
@@ -527,17 +559,24 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
                   ),
                 ),
               ),
-              AnimatedSwitcher(
-                duration: reduced
-                    ? Duration.zero
-                    : const Duration(milliseconds: 320),
-                layoutBuilder: (child, previous) => Stack(
-                  fit: StackFit.expand,
-                  children: [...previous, ?child],
-                ),
-                child: immersive
-                    ? _DeskClock(state: c.state, onTap: _reveal)
-                    : null,
+              AnimatedBuilder(
+                animation: _desk,
+                builder: (context, child) {
+                  final value = _desk.value;
+                  if (value == 0) return const SizedBox.shrink();
+                  return IgnorePointer(
+                    ignoring: !immersive,
+                    child: _DeskClock(
+                      state: c.state,
+                      onTap: _reveal,
+                      origin: _dialOrigin,
+                      cover: Curves.easeOut.transform(
+                        (value * 1.6).clamp(0.0, 1.0),
+                      ),
+                      progress: Curves.easeInOutCubic.transform(value),
+                    ),
+                  );
+                },
               ),
             ],
           ),
@@ -629,11 +668,28 @@ class _HomeState extends State<_Home> with SingleTickerProviderStateMixin {
 class _DeskClock extends StatelessWidget {
   final FocusState state;
   final VoidCallback onTap;
-  const _DeskClock({required this.state, required this.onTap});
+  final Offset? origin;
+  final double progress, cover;
+  const _DeskClock({
+    required this.state,
+    required this.onTap,
+    required this.origin,
+    required this.cover,
+    required this.progress,
+  });
 
   @override
   Widget build(BuildContext context) {
     final p = AppColors.of(context);
+    final viewport = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.paddingOf(context);
+    final center = Offset(
+      (viewport.width + padding.left - padding.right) / 2,
+      (viewport.height + padding.top - padding.bottom) / 2,
+    );
+    final offset = origin == null || !(Offset.zero & viewport).contains(origin!)
+        ? Offset.zero
+        : (origin! - center) * (1 - progress);
     final minute = state.elapsedMs ~/ 60000;
     // Move the whole dial a few logical pixels each minute, including static artwork.
     final shift = Offset(
@@ -645,7 +701,10 @@ class _DeskClock extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Material(
-        color: state.settings.oled ? Colors.black : p.card,
+        animationDuration: Duration.zero,
+        color: (state.settings.oled ? Colors.black : p.card).withValues(
+          alpha: cover,
+        ),
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(22),
@@ -654,9 +713,14 @@ class _DeskClock extends StatelessWidget {
               duration: MediaQuery.disableAnimationsOf(context)
                   ? Duration.zero
                   : const Duration(seconds: 2),
-              builder: (_, offset, child) =>
-                  Transform.translate(offset: offset, child: child),
-              child: FocusDial(state: state, full: true),
+              builder: (_, drift, child) => Transform.translate(
+                offset: offset + drift * progress,
+                child: Transform.scale(
+                  scale: .86 + .14 * progress,
+                  child: child,
+                ),
+              ),
+              child: FocusDial(state: state, full: true, cover: cover),
             ),
           ),
         ),

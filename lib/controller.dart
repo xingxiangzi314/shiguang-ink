@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'haptics.dart';
 import 'models.dart';
 import 'statistics.dart';
+import 'task_follow_up.dart';
 
 abstract class FocusGateway {
   Future<String> command(String name, Json params);
@@ -89,6 +90,19 @@ class FocusController extends ChangeNotifier with WidgetsBindingObserver {
       _statisticsDay = today;
     }
     return _statistics!;
+  }
+
+  ({FocusState snapshot, TaskFollowUps index})? _taskIndex;
+  TaskFollowUps get followUps {
+    final cached = _taskIndex;
+    if (cached != null &&
+        identical(cached.snapshot.sessions, state.sessions) &&
+        identical(cached.snapshot.ctdp, state.ctdp)) {
+      return cached.index;
+    }
+    final index = TaskFollowUps(state);
+    _taskIndex = (snapshot: state, index: index);
+    return index;
   }
 
   FocusController(this.gateway);
