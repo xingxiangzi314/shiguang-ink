@@ -16,10 +16,16 @@ android {
     }
     signingConfigs {
         localDevelopment {
-            storeFile file('../../../../outputs/FocusClock/signing/debug.keystore')
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
+            def signingPropsFile = file('../../../../outputs/FocusClock/signing/signing.properties')
+            if (!signingPropsFile.exists()) {
+                throw new GradleException("缺少本地签名配置：${signingPropsFile.absolutePath}")
+            }
+            def props = new Properties()
+            signingPropsFile.withInputStream { props.load(it) }
+            storeFile new File(signingPropsFile.parentFile, props.getProperty('storeFile'))
+            storePassword props.getProperty('storePassword')
+            keyAlias props.getProperty('keyAlias')
+            keyPassword props.getProperty('keyPassword')
         }
     }
     buildTypes {

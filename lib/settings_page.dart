@@ -277,7 +277,10 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-const _appVersion = '2.4-a3';
+const _appVersion = String.fromEnvironment(
+  'SHIGUANG_VERSION',
+  defaultValue: '2.4-a3',
+);
 
 class _TimerPreferences extends StatelessWidget {
   const _TimerPreferences({required this.controller});

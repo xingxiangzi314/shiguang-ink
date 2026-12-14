@@ -24,6 +24,9 @@ android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
 .kotlin/
 signing/
 key.properties
+signing.properties
+*.dpapi
+*.enc
 *.p12
 *.pfx
 *.pem
